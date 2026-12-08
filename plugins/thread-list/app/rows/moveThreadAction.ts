@@ -23,6 +23,11 @@ export interface ThreadSectionMoveDestination {
   sectionId: string | null;
 }
 
+export interface ThreadProjectMoveDestination {
+  id: string;
+  label: string;
+}
+
 const THREADS_CHOICE_ID = "threads";
 const ANCESTORS_BATCH_SIZE = 200;
 
@@ -198,6 +203,95 @@ export const moveThreadAction: PluginThreadActionRegistration<
         );
         if (results.some((result) => result.status === "rejected")) {
           toast.error("Failed to move threads.");
+        }
+      },
+    };
+  },
+};
+
+function useProjectMoveDestinations(): readonly ThreadProjectMoveDestination[] {
+  const { projects } = experimental_useSidebarThreads();
+  return projects.map((project) => ({ id: project.id, label: project.name }));
+}
+
+export const moveThreadProjectAction: PluginThreadActionRegistration<
+  readonly ThreadProjectMoveDestination[]
+> = {
+  id: "move-project",
+  title: "Move to project",
+  icon: "Folder",
+  group: experimental_THREAD_ACTION_GROUPS.organize,
+  order: 51,
+  useData: useProjectMoveDestinations,
+  item: ({ thread, data: destinations, sdk }) => {
+    if (
+      thread.parentThreadId !== null ||
+      thread.archivedAt !== null ||
+      thread.isHidden
+    ) {
+      return null;
+    }
+    const available = destinations.filter(
+      (destination) => destination.id !== thread.projectId,
+    );
+    if (available.length === 0) return null;
+    return {
+      label: "Move to project",
+      icon: "Folder",
+      choices: {
+        items: destinations.map((destination) => ({
+          id: destination.id,
+          label: destination.label,
+          selected: destination.id === thread.projectId,
+          disabled: destination.id === thread.projectId,
+        })),
+      },
+      run: ({ value }) => {
+        if (!available.some((destination) => destination.id === value)) return;
+        void sdk.threads
+          .update({ threadId: thread.id, projectId: value })
+          .catch(() => {
+            toast.error("Failed to move thread to project.");
+          });
+      },
+    };
+  },
+  experimental_bulkItem: ({ threads, data: destinations, sdk }) => {
+    const available = destinations.filter((destination) =>
+      threads.some((thread) => thread.projectId !== destination.id),
+    );
+    if (available.length === 0) return null;
+    return {
+      label: "Move to project",
+      icon: "Folder",
+      choices: {
+        items: destinations.map((destination) => ({
+          id: destination.id,
+          label: destination.label,
+          selected: threads.every(
+            (thread) => thread.projectId === destination.id,
+          ),
+          disabled: threads.every(
+            (thread) => thread.projectId === destination.id,
+          ),
+        })),
+      },
+      run: async ({ value }) => {
+        if (!available.some((destination) => destination.id === value)) return;
+        const roots = await selectedRoots(sdk, threads).catch(() => null);
+        if (roots === null) {
+          toast.error("Failed to move threads to project.");
+          return;
+        }
+        const results = await Promise.allSettled(
+          roots
+            .filter((thread) => thread.projectId !== value)
+            .map((thread) =>
+              sdk.threads.update({ threadId: thread.id, projectId: value }),
+            ),
+        );
+        if (results.some((result) => result.status === "rejected")) {
+          toast.error("Failed to move threads to project.");
         }
       },
     };

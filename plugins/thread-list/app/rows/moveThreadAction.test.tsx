@@ -24,7 +24,8 @@ import {
 installTestPluginRuntime();
 const { experimental_useAppPanel, useBbNavigate, useSdk } =
   await import("@get-bb/plugin-sdk/app");
-const { moveThreadAction } = await import("./moveThreadAction.js");
+const { moveThreadAction, moveThreadProjectAction } =
+  await import("./moveThreadAction.js");
 
 afterEach(() => {
   cleanup();
@@ -59,12 +60,21 @@ interface Collected {
   bulkItem(
     threads: readonly PluginThreadActionTarget[],
   ): PluginThreadAction | null;
+  projectItem(thread: PluginThreadActionTarget): PluginThreadAction | null;
+  projectBulkItem(
+    threads: readonly PluginThreadActionTarget[],
+  ): PluginThreadAction | null;
 }
 
 function Probe({ collected }: { collected: { current: Collected | null } }) {
   const useData = moveThreadAction.useData;
   if (useData === undefined) throw new Error("Move reads its destinations");
   const data = useData({ threadIds: [], experimental_threads: [] });
+  const projectData = moveThreadProjectAction.useData?.({
+    threadIds: [],
+    experimental_threads: [],
+  });
+  if (projectData === undefined) throw new Error("Project move reads projects");
   const sdk: PluginBrowserBbSdk = useSdk();
   const navigate: BbNavigate = useBbNavigate();
   const panel = experimental_useAppPanel();
@@ -79,6 +89,18 @@ function Probe({ collected }: { collected: { current: Collected | null } }) {
       moveThreadAction.experimental_bulkItem?.({
         threads,
         data,
+        ...experimental_makeActionContext({ sdk, navigate, panel }),
+      }) ?? null,
+    projectItem: (thread) =>
+      moveThreadProjectAction.item({
+        thread,
+        data: projectData,
+        ...experimental_makeActionContext({ sdk, navigate, panel }),
+      }),
+    projectBulkItem: (threads) =>
+      moveThreadProjectAction.experimental_bulkItem?.({
+        threads,
+        data: projectData,
         ...experimental_makeActionContext({ sdk, navigate, panel }),
       }) ?? null,
   };
@@ -118,7 +140,10 @@ function renderMove(
     {
       sidebarThreads: {
         threads: [],
-        projects: [makePluginProject()],
+        projects: [
+          makePluginProject(),
+          makePluginProject({ id: "proj_destination", name: "Destination" }),
+        ],
         sections: [makeSection("sec_a", "Alpha"), makeSection("sec_b", "Beta")],
       },
       sdk: { threads: { unpin, update, experimental_listAncestors } },
@@ -145,9 +170,19 @@ function renderMove(
     if (collected.current === null) throw new Error("Probe did not render");
     return collected.current.bulkItem(threads);
   };
+  const projectItem = (thread: PluginThreadActionTarget) => {
+    if (collected.current === null) throw new Error("Probe did not render");
+    return collected.current.projectItem(thread);
+  };
+  const projectBulkItem = (threads: readonly PluginThreadActionTarget[]) => {
+    if (collected.current === null) throw new Error("Probe did not render");
+    return collected.current.projectBulkItem(threads);
+  };
   return {
     item,
     bulkItem,
+    projectItem,
+    projectBulkItem,
     sdkCalls: slot.inspection.sdkCalls,
     hydrated: () =>
       waitFor(() =>
@@ -225,6 +260,58 @@ describe("Move to section", () => {
     await waitFor(() =>
       expect(sdkCalls).toEqual([
         { method: "threads.unpin", args: [{ threadId: "thr_move" }] },
+      ]),
+    );
+  });
+});
+
+describe("Move to project", () => {
+  it("offers another project and updates the thread", async () => {
+    const { projectItem, sdkCalls, hydrated } = renderMove();
+    await hydrated();
+    const action = projectItem(makeTarget());
+    expect(action?.choices?.items).toEqual([
+      {
+        id: "proj_test",
+        label: "Test project",
+        selected: true,
+        disabled: true,
+      },
+      {
+        id: "proj_destination",
+        label: "Destination",
+        selected: false,
+        disabled: false,
+      },
+    ]);
+    await run(action, "proj_destination");
+    await waitFor(() =>
+      expect(sdkCalls).toContainEqual({
+        method: "threads.update",
+        args: [{ threadId: "thr_move", projectId: "proj_destination" }],
+      }),
+    );
+  });
+
+  it("moves only selected roots so descendants follow through the API", async () => {
+    const { projectBulkItem, sdkCalls, hydrated } = renderMove(
+      "chronological",
+      { child: ["parent"] },
+    );
+    await hydrated();
+    const action = projectBulkItem([
+      makeTarget({ id: "parent" }),
+      makeTarget({ id: "child", parentThreadId: "parent" }),
+    ]);
+    await run(action, "proj_destination");
+    await waitFor(() =>
+      expect(
+        sdkCalls.filter((call) => call.method === "threads.update"),
+      ).toEqual([
+        {
+          method: "threads.update",
+          args: [{ threadId: "parent", projectId: "proj_destination" }],
+        },
       ]),
     );
   });

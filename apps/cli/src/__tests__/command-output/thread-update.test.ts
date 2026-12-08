@@ -53,6 +53,42 @@ describe("bb thread update command output", () => {
     );
   });
 
+  it("bb thread update moves the thread to another project", async () => {
+    const thread: domain.Thread = fixtures.makeThread({
+      id: "thread-update-project",
+      projectId: "proj-destination",
+      providerId: "codex",
+      status: "idle",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const get = vi.fn(async () => thread);
+    const patch = vi.fn(async () => thread);
+    stubServerApi({
+      "v1.threads.:id.$get": get,
+      "v1.threads.:id.$patch": patch,
+    });
+
+    await runCommand(
+      [
+        "thread",
+        "update",
+        "thread-update-project",
+        "--project",
+        "proj-destination",
+      ],
+      register,
+    );
+
+    expect(patch).toHaveBeenCalledWith({
+      param: { id: "thread-update-project" },
+      json: { projectId: "proj-destination" },
+    });
+    expect(collectLogLines(vi.mocked(console.log))).toContain(
+      "Project: proj-destination",
+    );
+  });
+
   it("bb thread update rejects invalid parent-thread values", async () => {
     const patch = vi.fn(async () =>
       fixtures.makeThread({
