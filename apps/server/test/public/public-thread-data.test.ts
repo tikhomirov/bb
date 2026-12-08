@@ -477,6 +477,59 @@ describe("public thread data routes", () => {
     });
   });
 
+  it("moves a thread branch to another project without changing its workspace or section", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, environment, project, thread } = seedThreadFixture(harness);
+      const { project: destination } = seedProjectWithSource(harness.deps, {
+        hostId: host.id,
+        path: "/tmp/destination",
+      });
+      const sectionResult = createThreadSection(harness.db, harness.deps.hub, {
+        name: "Work",
+      });
+      if (sectionResult.status !== "created") {
+        throw new Error("Expected section fixture to be created");
+      }
+      const child = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        parentThreadId: thread.id,
+      });
+      harness.db
+        .update(threadRows)
+        .set({ sectionId: sectionResult.section.id })
+        .where(eq(threadRows.id, thread.id))
+        .run();
+      harness.db
+        .update(threadRows)
+        .set({ sectionId: sectionResult.section.id })
+        .where(eq(threadRows.id, child.id))
+        .run();
+
+      const response = await harness.app.request(
+        `/api/v1/threads/${thread.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ projectId: destination.id }),
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(threadSchema.parse(await readJson(response))).toMatchObject({
+        projectId: destination.id,
+        sectionId: sectionResult.section.id,
+      });
+      for (const id of [thread.id, child.id]) {
+        expect(getThread(harness.db, id)).toMatchObject({
+          projectId: destination.id,
+          environmentId: environment.id,
+          sectionId: sectionResult.section.id,
+        });
+      }
+    });
+  });
+
   it("embeds thread environment and host snapshots when requested", async () => {
     await withTestHarness(async (harness) => {
       const { host, environment, thread } = seedThreadFixture(harness, {

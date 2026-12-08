@@ -47,6 +47,7 @@ interface ThreadUpdateCommandOptions {
   self?: boolean;
   json?: boolean;
   title?: string;
+  project?: string;
   parentThread?: string;
   clearParentThread?: boolean;
   section?: string;
@@ -153,6 +154,7 @@ type PostThreadMessageResult = ThreadSendResult & {
 
 interface ThreadUpdateBody {
   title?: string;
+  projectId?: string;
   sectionId?: string | null;
   parentThreadId?: string | null;
   model?: string;
@@ -171,6 +173,7 @@ export function registerActionsCommands(
     .option("--self", "Target the current thread (from BB_THREAD_ID)")
     .option("--json", "Print machine-readable JSON output")
     .option("--title <title>", "Set the thread title")
+    .option("--project <id>", "Move the thread to a project")
     .option("--parent-thread <id>", "Set the parent thread id")
     .option("--clear-parent-thread", "Clear the parent thread id")
     .option("--section <id>", "Move the thread into a section")
@@ -209,6 +212,7 @@ export function registerActionsCommands(
             !opts.clearParentThread &&
             !opts.section &&
             !opts.clearSection &&
+            !opts.project &&
             !opts.title &&
             !opts.model &&
             !reasoningLevel &&
@@ -216,7 +220,7 @@ export function registerActionsCommands(
             !parentNotifications
           ) {
             throw new Error(
-              "No changes requested. Provide --title, --parent-thread, --clear-parent-thread, --section, --clear-section, --model, --reasoning-level, --visibility, or --parent-notifications.",
+              "No changes requested. Provide --title, --project, --parent-thread, --clear-parent-thread, --section, --clear-section, --model, --reasoning-level, --visibility, or --parent-notifications.",
             );
           }
 
@@ -228,6 +232,12 @@ export function registerActionsCommands(
           const body: ThreadUpdateBody = {};
           if (opts.title) {
             body.title = opts.title;
+          }
+          if (opts.project) {
+            body.projectId = resolveExplicitIdFlag({
+              flagName: "--project",
+              value: opts.project,
+            });
           }
           if (parentThreadId) {
             body.parentThreadId = parentThreadId;
@@ -261,6 +271,9 @@ export function registerActionsCommands(
           console.log(`Thread ${thread.id} updated`);
           if (opts.title) {
             console.log(`Title: ${thread.title ?? "<untitled>"}`);
+          }
+          if (opts.project) {
+            console.log(`Project: ${thread.projectId}`);
           }
           if (opts.parentThread || opts.clearParentThread) {
             console.log(

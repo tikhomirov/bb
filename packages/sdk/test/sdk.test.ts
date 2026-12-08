@@ -1465,6 +1465,7 @@ describe("@bb/sdk", () => {
     await sdk.threads.list({ includeHidden: true, limit: 10 });
     await sdk.threads.update({
       threadId: "thr_hidden",
+      projectId: "proj_123",
       visibility: "hidden",
     });
 
@@ -1472,6 +1473,7 @@ describe("@bb/sdk", () => {
       "http://bb.test/api/v1/threads?includeHidden=true&limit=10",
     );
     expect(JSON.parse(queue.requests[1]?.bodyText ?? "{}")).toEqual({
+      projectId: "proj_123",
       visibility: "hidden",
     });
   });

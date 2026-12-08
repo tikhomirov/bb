@@ -2419,6 +2419,7 @@ export function reorderPinnedThread({
 
 export interface UpdateThreadInput {
   environmentId?: string | null;
+  projectId?: string;
   sectionId?: string | null;
   lastReadAt?: number | null;
   parentThreadId?: string | null;
@@ -2439,6 +2440,8 @@ export function updateThread(
     return null;
   }
   const changes: ThreadChangeKind[] = [];
+  const destinationProjectId =
+    input.projectId !== existing.projectId ? input.projectId : undefined;
   if ("title" in input || "sectionId" in input) changes.push("title-changed");
   if ("lastReadAt" in input) changes.push("read-state-changed");
   if ("visibility" in input && input.visibility !== existing.visibility) {
@@ -2462,8 +2465,14 @@ export function updateThread(
   ) {
     changes.push("environment-changed");
   }
+  if (destinationProjectId !== undefined) {
+    changes.push("project-changed");
+  }
 
   const set: Partial<typeof threads.$inferInsert> = { updatedAt: now };
+  if (input.projectId !== undefined) {
+    set.projectId = input.projectId;
+  }
   if ("title" in input) set.title = input.title;
   if ("sectionId" in input) {
     set.sectionId = input.sectionId;
@@ -2484,6 +2493,33 @@ export function updateThread(
     .where(eq(threads.id, id))
     .returning()
     .get();
+  if (updated && destinationProjectId !== undefined) {
+    const descendants = db.all<{ id: string; projectId: string }>(sql`
+      WITH RECURSIVE subtree(id) AS (
+        SELECT id FROM threads WHERE parent_thread_id = ${id}
+        UNION
+        SELECT child.id FROM threads child JOIN subtree parent
+          ON child.parent_thread_id = parent.id
+      )
+      SELECT id, project_id AS projectId FROM threads
+      WHERE id IN (SELECT id FROM subtree)
+    `);
+    if (descendants.length > 0) {
+      db.update(threads)
+        .set({ projectId: destinationProjectId, updatedAt: now })
+        .where(inArray(threads.id, descendants.map((thread) => thread.id)))
+        .run();
+      for (const descendant of descendants) {
+        notifier.notifyThread(descendant.id, ["project-changed"], {
+          projectId: descendant.projectId,
+        });
+      }
+    }
+  }
+  if (updated && destinationProjectId !== undefined) {
+    notifier.notifyProject(existing.projectId, ["threads-changed"]);
+    notifier.notifyProject(destinationProjectId, ["threads-changed"]);
+  }
   if (updated && "title" in input) {
     upsertThreadTitleSearchSegments(db, {
       threadId: updated.id,

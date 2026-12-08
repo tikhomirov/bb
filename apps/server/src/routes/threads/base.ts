@@ -477,6 +477,10 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     }
 
     const metadataUpdate: UpdateThreadInput = {};
+    if (payload.projectId !== undefined) {
+      requirePublicProject(deps.db, payload.projectId);
+      metadataUpdate.projectId = payload.projectId;
+    }
     if ("title" in payload) {
       metadataUpdate.title = payload.title;
     }

@@ -182,6 +182,7 @@ function useSharedItemIdsByParentKey(
 interface SectionThreadUpdate {
   threadId: string;
   parentThreadId?: string | null;
+  projectId?: string;
   sectionId?: string | null;
 }
 
@@ -194,7 +195,11 @@ interface SectionThreadDropChanges {
 }
 
 export type SectionThreadDropDecision =
-  | ({ kind: "move"; toParentKey: string } & SectionThreadDropChanges)
+  | ({
+      kind: "move";
+      toParentKey: string;
+      projectId?: string;
+    } & SectionThreadDropChanges)
   | ({ kind: "nest"; parentThreadId: string } & SectionThreadDropChanges)
   | ({ kind: "pin" } & SectionThreadDropChanges)
   | { kind: "reorder-pinned"; activeId: string; overId: string }
@@ -583,6 +588,12 @@ function resolveNestDecision(
   const parentKey = lookup.parentKeyByItemId.get(parentThreadId);
   if (!parentThread || !parentKey) return null;
   if (
+    options.groups &&
+    threads.some((thread) => thread.projectId !== parentThread.projectId)
+  ) {
+    return null;
+  }
+  if (
     threads.some((thread) =>
       isThreadWithinSubtree(lookup, thread.id, parentThreadId),
     )
@@ -745,10 +756,15 @@ export function resolveSectionThreadDropDecision(
   const toParentKey =
     directParentKey ?? (isSelfCollision ? projectedParentKey : null);
   if (!toParentKey) return null;
-  const projectId = lookup.projectIdByParentKey.get(toParentKey);
+  const targetProjectId = lookup.projectIdByParentKey.get(toParentKey);
+  const movingBetweenProjects =
+    options.groups &&
+    targetProjectId !== undefined &&
+    threads.some((thread) => thread.projectId !== targetProjectId);
   if (
-    projectId !== undefined &&
-    threads.some((thread) => thread.projectId !== projectId)
+    !options.groups &&
+    targetProjectId !== undefined &&
+    threads.some((thread) => thread.projectId !== targetProjectId)
   ) {
     return null;
   }
@@ -793,14 +809,17 @@ export function resolveSectionThreadDropDecision(
   const unpinThreadIds = getPinnedThreadIds(threads);
   const updates = threads.flatMap((thread): SectionThreadUpdate[] => {
     const detach = lookup.nestParentIdByItemId.has(thread.id);
+    const update: SectionThreadUpdate = { threadId: thread.id };
+    if (detach) update.parentThreadId = null;
     if (sectionId !== undefined && (detach || thread.sectionId !== sectionId)) {
-      return [
-        detach
-          ? { threadId: thread.id, parentThreadId: null, sectionId }
-          : { threadId: thread.id, sectionId },
-      ];
+      update.sectionId = sectionId;
     }
-    return detach ? [{ threadId: thread.id, parentThreadId: null }] : [];
+    if (movingBetweenProjects) update.projectId = targetProjectId;
+    return detach ||
+      update.sectionId !== undefined ||
+      update.projectId !== undefined
+      ? [update]
+      : [];
   });
   if (unpinThreadIds.length === 0 && updates.length === 0) {
     return { kind: "unchanged", activeId, toParentKey };
@@ -809,6 +828,7 @@ export function resolveSectionThreadDropDecision(
     kind: "move",
     activeId,
     toParentKey,
+    ...(movingBetweenProjects ? { projectId: targetProjectId } : {}),
     threadIds,
     unpinThreadIds,
     updates,
@@ -1190,7 +1210,16 @@ export function useSectionThreadDnd({
             )
           : null;
       const allowedCollisions = collisions.filter(({ id }) => {
-        if (typeof id !== "string" || draggedThreads === null) return true;
+        if (typeof id !== "string" || draggedThreads === null) {
+          return true;
+        }
+        if (
+          groups &&
+          id.startsWith("project:") &&
+          lookup.sectionParentKeyBySectionId.has(id)
+        ) {
+          return true;
+        }
         const parentKey = resolveSectionThreadDropParentKey(lookup, id);
         const projectId = parentKey
           ? lookup.projectIdByParentKey.get(parentKey)
@@ -1211,6 +1240,7 @@ export function useSectionThreadDnd({
       handleRowPointer,
       holdNestCandidate,
       lookup,
+      groups,
       topLevelSectionIds,
     ],
   );

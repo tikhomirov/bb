@@ -925,6 +925,54 @@ describe("threads", () => {
     );
   });
 
+  it("moves a thread branch to another project and keeps section ids", () => {
+    const { db, host, project } = setup();
+    const { project: destination } = createProject(db, noopNotifier, {
+      name: "destination-project",
+      source: { type: "local_path", hostId: host.id, path: "/tmp/destination" },
+    });
+    const section = mustCreateThreadSection(db, "Work");
+    const parent = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      sectionId: section.id,
+    });
+    const child = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      parentThreadId: parent.id,
+      sectionId: section.id,
+    });
+    const grandchild = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      parentThreadId: child.id,
+      sectionId: section.id,
+    });
+    const notifier: DbNotifier = {
+      notifyThread: vi.fn(),
+      notifyEnvironment: vi.fn(),
+      notifyHost: vi.fn(),
+      notifyProject: vi.fn(),
+      notifySystem: vi.fn(),
+    };
+
+    updateThread(db, notifier, parent.id, { projectId: destination.id });
+
+    for (const id of [parent.id, child.id, grandchild.id]) {
+      expect(getThread(db, id)).toMatchObject({
+        projectId: destination.id,
+        sectionId: section.id,
+      });
+    }
+    expect(notifier.notifyProject).toHaveBeenCalledWith(project.id, [
+      "threads-changed",
+    ]);
+    expect(notifier.notifyProject).toHaveBeenCalledWith(destination.id, [
+      "threads-changed",
+    ]);
+  });
+
   it("creates explicit thread sections with literal slash names", () => {
     const { db } = setup();
 

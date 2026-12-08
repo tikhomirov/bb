@@ -274,8 +274,10 @@ them, filtered by `status`, `hostId`, `providerId`, `projectId` and
 `groupBy`. It leaves out archived threads unless `includeArchived` is true
 and hidden threads unless `includeHidden` is true; deleted threads are never
 counted.
-`threads.update` writes `title`, `sectionId`, `parentThreadId`, `model`,
-`reasoningLevel`, and `visibility`. Use `threads.timeline` (or
+`threads.update` writes `title`, `projectId`, `sectionId`, `parentThreadId`,
+`model`, `reasoningLevel`, and `visibility`. Changing `projectId` moves the
+thread and its descendants while preserving their history, environment, and
+section assignments. Use `threads.timeline` (or
 `threads.output` for the last assistant text) to read a thread's messages.
 To read a thread's current to-dos, slash commands, session options, extension
 states, plan prompt mode, model fallback, or context usage, use

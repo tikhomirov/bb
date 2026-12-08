@@ -56,6 +56,7 @@ Ownership:
   bb thread update [id]                    Update thread metadata
     --self                                 Target current thread
     --title <title>                        Set title
+    --project <id>                         Move the thread and its descendants to a project
     --parent-thread <id>                   Assign to a parent thread
     --clear-parent-thread                  Remove parent assignment
     --section <id>                         Move into a section
@@ -68,6 +69,11 @@ Ownership:
   Clearing a parent inherits the former parent's section unless --section or
   --clear-section is also supplied. Children released by environment archiving
   also inherit their former parent's section.
+
+  Moving a thread to another project keeps its conversation history and
+  current environment and section assignments. Descendant threads move with
+  their own assignments so the tree stays together. The sidebar can also move
+  every chat in a section at once.
 
   Model and reasoning updates stay within the thread's current provider. BB
   validates them against that provider's current model catalog, applies them on
