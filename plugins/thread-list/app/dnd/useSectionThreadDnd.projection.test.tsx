@@ -104,12 +104,18 @@ function dragStart(id: string): DragStartEvent {
   return { active: { id } } as DragStartEvent;
 }
 
-function dragOver(activeId: string, overId: string): DragOverEvent {
-  return { active: { id: activeId }, over: { id: overId } } as DragOverEvent;
+function dragOver(activeId: string, overId: string | null): DragOverEvent {
+  return {
+    active: { id: activeId },
+    over: overId === null ? null : { id: overId },
+  } as DragOverEvent;
 }
 
-function dragEnd(activeId: string, overId: string): DragEndEvent {
-  return { active: { id: activeId }, over: { id: overId } } as DragEndEvent;
+function dragEnd(activeId: string, overId: string | null): DragEndEvent {
+  return {
+    active: { id: activeId },
+    over: overId === null ? null : { id: overId },
+  } as DragEndEvent;
 }
 
 interface HarnessProps {
@@ -467,6 +473,77 @@ describe("useSectionThreadDnd project drop targets", () => {
       method: "threads.update",
       args: [{ threadId: "own", projectId: "other" }],
     });
+  });
+
+  it("moves a thread into the personal project when dropped on its section header", async () => {
+    const { result, inspection } = renderSectionThreadDnd(rootItems, [], {
+      groups: true,
+      containerProjectId: "personal",
+    });
+    const props = () => result.current!.dndContextProps;
+    const rect = {
+      top: 0,
+      left: 0,
+      width: 200,
+      height: 28,
+      right: 200,
+      bottom: 28,
+    };
+
+    act(() => props().onDragStart?.(dragStart("own")));
+    const headerCollisions = props().collisionDetection!({
+      active: { id: "own" },
+      collisionRect: rect,
+      droppableRects: new Map([["threads", rect]]),
+      droppableContainers: [{ id: "threads" }],
+      pointerCoordinates: { x: 20, y: 14 },
+    } as unknown as Parameters<CollisionDetection>[0]);
+
+    expect(headerCollisions.map(({ id }) => id)).toEqual(["threads"]);
+    act(() => props().onDragOver?.(dragOver("own", "threads")));
+    expect(result.current?.dragOverParentKey).toBe(CHRONOLOGICAL_CONTAINER_ID);
+    act(() => props().onDragOver?.(dragOver("own", null)));
+    expect(result.current?.dragOverParentKey).toBeNull();
+    act(() => props().onDragEnd?.(dragEnd("own", null)));
+    await flushTasks();
+
+    expect(inspection.sdkCalls).toContainEqual({
+      method: "threads.update",
+      args: [{ threadId: "own", projectId: "personal" }],
+    });
+  });
+
+  it("keeps the personal project header as the drop target over its chat rows", () => {
+    const { result } = renderSectionThreadDnd(rootItems, [], {
+      groups: true,
+      containerProjectId: "personal",
+    });
+    const props = () => result.current!.dndContextProps;
+    const rect = {
+      top: 0,
+      left: 0,
+      width: 200,
+      height: 28,
+      right: 200,
+      bottom: 28,
+    };
+
+    act(() => props().onDragStart?.(dragStart("own")));
+    const collisions = props().collisionDetection!({
+      active: { id: "own" },
+      collisionRect: rect,
+      droppableRects: new Map([
+        ["threads", rect],
+        ["personal-thread", rect],
+      ]),
+      droppableContainers: [{ id: "threads" }, { id: "personal-thread" }],
+      pointerCoordinates: { x: 20, y: 14 },
+    } as unknown as Parameters<CollisionDetection>[0]);
+
+    expect(collisions.map(({ id }) => id)).toEqual(["threads"]);
+    act(() =>
+      props().onDragCancel?.({ active: { id: "own" } } as DragCancelEvent),
+    );
   });
 });
 

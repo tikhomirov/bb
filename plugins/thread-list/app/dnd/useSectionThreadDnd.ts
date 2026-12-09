@@ -1215,8 +1215,10 @@ export function useSectionThreadDnd({
         }
         if (
           groups &&
-          id.startsWith("project:") &&
-          lookup.sectionParentKeyBySectionId.has(id)
+          ((id.startsWith("project:") &&
+            lookup.sectionParentKeyBySectionId.has(id)) ||
+            id === containerId ||
+            lookup.sectionParentKeyBySectionId.get(id) === containerId)
         ) {
           return true;
         }
@@ -1239,6 +1241,7 @@ export function useSectionThreadDnd({
       handleResolvedRow,
       handleRowPointer,
       holdNestCandidate,
+      containerId,
       lookup,
       groups,
       topLevelSectionIds,
@@ -1257,6 +1260,7 @@ export function useSectionThreadDnd({
   const [dragOverParentKey, setDragOverParentKey] = useState<string | null>(
     null,
   );
+  const lastDropTargetParentKeyRef = useRef<string | null>(null);
   const [unchangedParentKey, setUnchangedParentKey] = useState<string | null>(
     null,
   );
@@ -1280,6 +1284,7 @@ export function useSectionThreadDnd({
     setDraggedSelection(null);
     draggedSelectionRef.current = null;
     setDragOverParentKey(null);
+    lastDropTargetParentKeyRef.current = null;
     setUnchangedParentKey(null);
     setRowDrop(null);
     setReorderTarget(null);
@@ -1342,6 +1347,7 @@ export function useSectionThreadDnd({
             : thread,
       );
       setDragOverParentKey(null);
+      lastDropTargetParentKeyRef.current = null;
       setUnchangedParentKey(null);
       setRowDrop(null);
       setReorderTarget(null);
@@ -1368,6 +1374,9 @@ export function useSectionThreadDnd({
       );
       const nextRowDrop = resolveRowDropState(decision);
       const targetParentKey = resolveTargetParentKey(decision);
+      if (targetParentKey !== null) {
+        lastDropTargetParentKeyRef.current = targetParentKey;
+      }
       const nextUnchangedParentKey = resolveUnchangedParentKey(decision);
       const nextReorderTarget = resolvePinnedReorderTarget(
         lookup,
@@ -1519,12 +1528,18 @@ export function useSectionThreadDnd({
         return;
       }
 
+      const fallbackParentKey =
+        dragOverParentKey ?? lastDropTargetParentKeyRef.current;
       const decision = resolveSectionThreadDropDecision(
         lookup,
         activeId,
         rowDrop?.state === "valid"
           ? getSidebarThreadRowDroppableId(rowDrop.threadId)
-          : overId,
+          : (overId ??
+              (fallbackParentKey === null
+                ? null
+                : (lookup.sectionSectionIdByParentKey.get(fallbackParentKey) ??
+                  fallbackParentKey))),
         dragOverParentKey,
         projectedNestParentId,
         decisionOptions,
