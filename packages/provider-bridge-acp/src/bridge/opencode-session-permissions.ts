@@ -25,7 +25,7 @@ const sessionResponseSchema = z.object({
   }),
 });
 
-export function openCodeUsesSessionPermissions(
+export function supportsOpenCodeV2Api(
   agentVersion: string | undefined,
 ): boolean {
   const major = Number.parseInt(agentVersion?.split(".")[0] ?? "", 10);

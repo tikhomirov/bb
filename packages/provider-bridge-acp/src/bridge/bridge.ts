@@ -51,6 +51,10 @@ import type {
   UnansweredInteractionCause,
 } from "@bb/provider-bridge-protocol/bridge-kit";
 import { execPortableFile } from "@bb/process-utils";
+import {
+  hiddenOpenCodeModels,
+  openCodeContextSnapshot,
+} from "./opencode-desktop.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -97,7 +101,7 @@ import type { AcpMaintenanceDialect } from "./provider-maintenance.js";
 import { describeAcpSignIn } from "../auth-guidance.js";
 import {
   applyOpenCodeSessionPermissions,
-  openCodeUsesSessionPermissions,
+  supportsOpenCodeV2Api,
 } from "./opencode-session-permissions.js";
 import {
   planAcpElicitation,
@@ -456,6 +460,51 @@ function emitGrokContextWindow(session: AcpThreadSession, used: number): void {
       ...(cost === undefined ? {} : { cost }),
     },
   ]);
+}
+
+async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
+  const { agent, envVars } = session.construction;
+  if (
+    session.dialect.id !== "opencode" ||
+    agent.args.at(-1) !== "acp" ||
+    !supportsOpenCodeV2Api(session.capabilities?.agentInfo?.version)
+  )
+    return;
+  try {
+    const { stdout } = await execPortableFile(
+      agent.command,
+      [
+        ...agent.args.slice(0, -1),
+        "api",
+        "experimental.session.contextUsage",
+        "--param",
+        `sessionID=${session.providerThreadId}`,
+      ],
+      {
+        cwd: session.cwd,
+        env: buildProviderCliEnv(envVars),
+        timeout: 3000,
+        maxBuffer: 2 * 1024 * 1024,
+      },
+    );
+    const snapshot = openCodeContextSnapshot(
+      JSON.parse(stdout),
+      session.providerThreadId,
+    );
+    if (snapshot && !session.stopping)
+      sendThreadDeltas(session.bbThreadId, [
+        {
+          kind: "contextWindow",
+          used: snapshot.usedTokens,
+          size: snapshot.contextWindowTokens,
+          estimated: true,
+          snapshot,
+          attach: "open",
+        },
+      ]);
+  } catch {
+    return;
+  }
 }
 
 function emitPromptTokenUsage(
@@ -3045,7 +3094,7 @@ async function startAgentSession(
     }
     if (
       dialect.id === "opencode" &&
-      openCodeUsesSessionPermissions(capabilities.agentInfo?.version)
+      supportsOpenCodeV2Api(capabilities.agentInfo?.version)
     ) {
       await applyOpenCodeSessionPermissions({
         agentCommand: params.agent.command,
@@ -3740,6 +3789,7 @@ function runTurn(
             const result = await promptResult;
             stopReason = result.stopReason;
             emitPromptTokenUsage(session, result);
+            await reportOpenCodeContext(session);
             const grokUsage = grokContextUsageFromPromptResult(result);
             if (grokUsage !== undefined) {
               emitGrokContextWindow(session, grokUsage.used);
@@ -4078,8 +4128,9 @@ function startCompaction(
   acceptTurnInput(session, pending);
 
   session.turnSettled = promptResult
-    .then((result) => {
+    .then(async (result) => {
       emitPromptTokenUsage(session, result);
+      await reportOpenCodeContext(session);
       const grokUsage = grokContextUsageFromPromptResult(result);
       if (grokUsage !== undefined) {
         emitGrokContextWindow(session, grokUsage.used);
@@ -4433,22 +4484,40 @@ async function handleModelList(
       : models.map((model) => ({ ...model, sessionOptions: [...options] }));
   }
   async function sendModels(models: readonly AvailableModel[]): Promise<void> {
-    sendResult(
-      id,
-      splitPrimaryModels(
-        withDeclaredOptions(
-          applyConfiguredReasoningToModels(
-            models.map((model) => dialect.presentModel?.(model) ?? model),
-            {
-              reasoningCli: params.reasoningCli,
-              nativeReasoning: params.nativeReasoning,
-            },
-          ),
-          await declaredOptions(),
+    const split = splitPrimaryModels(
+      withDeclaredOptions(
+        applyConfiguredReasoningToModels(
+          models.map((model) => dialect.presentModel?.(model) ?? model),
+          {
+            reasoningCli: params.reasoningCli,
+            nativeReasoning: params.nativeReasoning,
+          },
         ),
-        params.primaryModels,
+        await declaredOptions(),
       ),
+      params.primaryModels,
     );
+    if (resolvedDialectId === "opencode") {
+      const hidden = hiddenOpenCodeModels(
+        buildProviderCliEnv(
+          params.agent?.envVars ?? params.listCommand?.envVars,
+        ),
+      );
+      const visible = split.models.filter((model) => !hidden.has(model.id));
+      split.selectedOnlyModels = split.selectedOnlyModels.filter(
+        (model) => !hidden.has(model.id) || model.id === selectedModel,
+      );
+      const current = split.models.find(
+        (model) => model.id === selectedModel && hidden.has(model.id),
+      );
+      if (current)
+        split.selectedOnlyModels.push({ ...current, isDefault: false });
+      split.models = visible;
+      if (visible.length && !visible.some((model) => model.isDefault)) {
+        visible[0] = { ...visible[0], isDefault: true };
+      }
+    }
+    sendResult(id, split);
   }
 
   const catalog = params.listCommand
