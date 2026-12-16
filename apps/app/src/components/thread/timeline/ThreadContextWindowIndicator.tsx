@@ -41,7 +41,7 @@ export function ThreadContextWindowCard({
   const details = usage.snapshot?.categories.length
     ? usage.snapshot
     : undefined;
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(true);
   const detailsId = useId();
   const usedPercent = calculateContextWindowUsagePercent(usage);
   const leftPercent = Math.max(0, 100 - usedPercent);
