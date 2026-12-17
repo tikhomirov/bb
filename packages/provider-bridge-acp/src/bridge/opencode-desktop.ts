@@ -53,8 +53,8 @@ const report = z.object({
     sessionID: z.string(),
     estimatedTotal: tokens,
     window: z.object({
-      limit: z.number().int().positive(),
-      compactionTrigger: z.number().int().positive().nullish(),
+      limit: z.number().int().nonnegative(),
+      compactionTrigger: z.number().int().nonnegative().nullish(),
       model: z.object({ providerID: z.string(), id: z.string() }),
     }),
     buckets: z.array(
@@ -70,10 +70,20 @@ const report = z.object({
 export function openCodeContextSnapshot(
   value: unknown,
   sessionId: string,
+  fallbackWindowTokens: number | null = null,
 ): ContextSnapshot | undefined {
   const parsed = report.safeParse(value);
   if (!parsed.success || parsed.data.data.sessionID !== sessionId) return;
   const { window, estimatedTotal, buckets } = parsed.data.data;
+  const limit =
+    window.limit > 0
+      ? window.limit
+      : fallbackWindowTokens !== null &&
+          Number.isInteger(fallbackWindowTokens) &&
+          fallbackWindowTokens > 0
+        ? fallbackWindowTokens
+        : null;
+  if (limit === null) return;
   const categories: ContextCategory[] = buckets.map((bucket) => ({
     id: bucket.id,
     label: bucket.id.replaceAll("_", " "),
@@ -81,14 +91,11 @@ export function openCodeContextSnapshot(
     kind: "used",
     entries: bucket.items.filter((item) => item.label && item.id),
   }));
-  const remaining = Math.max(0, window.limit - estimatedTotal);
+  const remaining = Math.max(0, limit - estimatedTotal);
   const reserve =
-    window.compactionTrigger == null
+    window.compactionTrigger == null || window.compactionTrigger === 0
       ? 0
-      : Math.min(
-          remaining,
-          Math.max(0, window.limit - window.compactionTrigger),
-        );
+      : Math.min(remaining, Math.max(0, limit - window.compactionTrigger));
   if (reserve)
     categories.push({
       id: "reserve",
@@ -110,8 +117,11 @@ export function openCodeContextSnapshot(
     providerTurnId: null,
     model: `${window.model.providerID}/${window.model.id}`,
     usedTokens: estimatedTotal,
-    contextWindowTokens: window.limit,
-    autoCompactAtTokens: window.compactionTrigger ?? null,
+    contextWindowTokens: limit,
+    autoCompactAtTokens:
+      window.compactionTrigger && window.compactionTrigger > 0
+        ? window.compactionTrigger
+        : null,
     estimated: true,
     categories,
   };

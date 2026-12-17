@@ -490,6 +490,7 @@ async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
     const snapshot = openCodeContextSnapshot(
       JSON.parse(stdout),
       session.providerThreadId,
+      session.model.snapshot().usage?.size ?? null,
     );
     if (snapshot && !session.stopping)
       sendThreadDeltas(session.bbThreadId, [
