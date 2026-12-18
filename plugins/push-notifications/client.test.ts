@@ -218,6 +218,57 @@ describe("client system notifications", () => {
     second.dispose();
   });
 
+  it("plays a chime once for a displayed desktop notification across windows", async () => {
+    vi.stubGlobal("bbDesktop", { platform: "linux" });
+    const playSound = vi.fn();
+    const first = createClientDelivery(vi.fn(), () => null, playSound);
+    const second = createClientDelivery(vi.fn(), () => null, playSound);
+    const desktopMessage = {
+      ...message,
+      id: "desktop-event",
+      channels: ["desktop"],
+    };
+    await first.deliver(desktopMessage, true);
+    await second.deliver(desktopMessage, true);
+    expect(TestNotification.instances).toHaveLength(1);
+    expect(playSound).toHaveBeenCalledOnce();
+    first.dispose();
+    second.dispose();
+  });
+
+  it("skips the chime when sounds are disabled, for web, and for focused threads", async () => {
+    const playSound = vi.fn();
+    vi.stubGlobal("bbDesktop", { platform: "linux" });
+    const desktop = createClientDelivery(vi.fn(), () => null, playSound);
+    await desktop.deliver(
+      { ...message, id: "sound-disabled", channels: ["desktop"] },
+      true,
+      false,
+    );
+    expect(TestNotification.instances).toHaveLength(1);
+    expect(playSound).not.toHaveBeenCalled();
+    desktop.dispose();
+
+    delete (window as unknown as { bbDesktop?: unknown }).bbDesktop;
+    const web = createClientDelivery(vi.fn(), () => null, playSound);
+    await web.deliver({ ...message, id: "web-event" }, true);
+    expect(TestNotification.instances).toHaveLength(2);
+    expect(playSound).not.toHaveBeenCalled();
+    web.dispose();
+
+    vi.stubGlobal("bbDesktop", { platform: "linux" });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const focused = createClientDelivery(vi.fn(), () => "thread-1", playSound);
+    await focused.deliver(
+      { ...message, id: "focused-event", channels: ["desktop"] },
+      true,
+    );
+    expect(TestNotification.instances).toHaveLength(2);
+    expect(playSound).not.toHaveBeenCalled();
+    focused.dispose();
+  });
+
   it("closes only the read thread's notification when it is dismissed", async () => {
     const delivery = createClientDelivery(vi.fn());
     await delivery.deliver(message, true);
