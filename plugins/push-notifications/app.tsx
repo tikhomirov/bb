@@ -64,7 +64,7 @@ function NotificationDelivery() {
         if (current === null) return;
 
         void current
-          .deliver(payload, enabled)
+          .deliver(payload, enabled, values?.soundEnabled !== false)
           .then(() => {
             if (
               !enabled ||
@@ -186,6 +186,9 @@ function NotificationSettings() {
       <p className="text-xs text-muted-foreground">
         Channel settings apply to this bb server. Each browser needs permission.
         Click a notification to open its thread.
+        {channel === "desktop"
+          ? " Desktop notifications play a short chime unless Notification sounds is turned off."
+          : null}
       </p>
     </div>
   );

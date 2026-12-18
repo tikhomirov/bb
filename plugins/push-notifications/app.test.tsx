@@ -63,6 +63,54 @@ describe("notification delivery", () => {
     },
   );
 
+  it("skips the desktop chime when notification sounds are disabled", async () => {
+    const shown: string[] = [];
+    const createOscillator = vi.fn();
+    vi.stubGlobal(
+      "Notification",
+      class {
+        static permission = "granted";
+        close = vi.fn();
+        constructor(title: string) {
+          shown.push(title);
+        }
+      },
+    );
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("bbDesktop", { platform: "linux" });
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        currentTime = 0;
+        destination = {};
+        resume = vi.fn(async () => undefined);
+        createOscillator = createOscillator;
+        createGain = vi.fn(() => ({
+          gain: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        }));
+      },
+    );
+    const view = renderSlot(
+      app.appOverlays[0]!,
+      {},
+      { settings: { desktopEnabled: true, soundEnabled: false } },
+    );
+    await view.emitRealtime("notification", {
+      id: "event-1",
+      title: "Finished",
+      body: "Ready",
+      threadId: null,
+      channels: ["desktop"],
+    });
+    await waitFor(() => expect(shown).toHaveLength(1));
+    expect(createOscillator).not.toHaveBeenCalled();
+  });
+
   it("closes a thread's notification when the server says it was read", async () => {
     const closed: string[] = [];
     vi.stubGlobal(

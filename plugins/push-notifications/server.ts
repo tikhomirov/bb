@@ -50,6 +50,7 @@ interface StatusView {
   mobileEnabled: boolean;
   webEnabled: boolean;
   desktopEnabled: boolean;
+  soundEnabled: boolean;
   activeDeviceFirst: boolean;
   activeChannels: DeliveryChannel[];
   defaultLevel: string;
@@ -95,6 +96,7 @@ function formatStatus(status: StatusView): string {
     `Mobile: ${status.mobileEnabled}`,
     `Web: ${status.webEnabled}`,
     `Desktop: ${status.desktopEnabled}`,
+    `Notification sounds: ${status.soundEnabled}`,
     `Active device first: ${status.activeDeviceFirst}`,
     `In use now: ${status.activeChannels.length === 0 ? "none" : status.activeChannels.join(", ")}`,
     `Default level: ${status.defaultLevel}`,
@@ -153,6 +155,13 @@ export function createPushNotificationsApply(
         label: "Desktop notifications",
         description:
           "Show system notifications while the bb desktop app is running.",
+        default: true,
+      },
+      soundEnabled: {
+        type: "boolean",
+        label: "Notification sounds",
+        description:
+          "Play a short chime in the desktop app when a desktop notification is shown.",
         default: true,
       },
       activeDeviceFirst: {
@@ -246,6 +255,7 @@ export function createPushNotificationsApply(
           mobileEnabled,
           webEnabled,
           desktopEnabled,
+          soundEnabled,
           activeDeviceFirst,
           defaultLevel,
           childLevel,
@@ -258,6 +268,7 @@ export function createPushNotificationsApply(
         mobileEnabled,
         webEnabled,
         desktopEnabled,
+        soundEnabled,
         activeDeviceFirst,
         activeChannels: presence.activeChannels(),
         defaultLevel,
