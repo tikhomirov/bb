@@ -477,6 +477,7 @@ describe("push subscription RPC and CLI", () => {
         mobileEnabled: true,
         webEnabled: true,
         desktopEnabled: true,
+        soundEnabled: true,
         activeDeviceFirst: false,
         activeChannels: [],
         defaultLevel: "all",

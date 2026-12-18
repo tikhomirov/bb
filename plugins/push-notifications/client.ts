@@ -5,6 +5,7 @@ import {
   type ClientNotification,
   type DeliveryChannel,
 } from "./contract.js";
+import { playNotificationSound } from "./sound.js";
 
 export type ClientChannel = "web" | "desktop";
 
@@ -83,6 +84,7 @@ function seenLockName(id: string): string {
 export function createClientDelivery(
   navigate: (threadId: string) => void,
   currentThreadId: () => string | null = () => null,
+  playSound: () => void = playNotificationSound,
 ) {
   const active = new Set<Notification>();
   let disposed = false;
@@ -124,8 +126,9 @@ export function createClientDelivery(
   document.addEventListener("visibilitychange", syncFocus);
   syncFocus();
 
-  function display(message: ClientNotification): void {
+  function display(message: ClientNotification, soundEnabled: boolean): void {
     if (disposed || notificationPermission() !== "granted") return;
+    const channel = clientChannel();
     const isMacDesktop =
       "bbDesktop" in window &&
       typeof window.bbDesktop === "object" &&
@@ -139,6 +142,7 @@ export function createClientDelivery(
         : { icon: new URL("/icon-192.png", window.location.origin).href }),
       tag: `bb-${message.threadId ?? message.id}`,
     });
+    if (soundEnabled && channel === "desktop") playSound();
     active.add(notification);
     notification.onclose = () => active.delete(notification);
     notification.onclick = () => {
@@ -159,7 +163,11 @@ export function createClientDelivery(
     };
   }
 
-  async function deliver(payload: unknown, enabled: boolean): Promise<void> {
+  async function deliver(
+    payload: unknown,
+    enabled: boolean,
+    soundEnabled = true,
+  ): Promise<void> {
     const parsed = clientNotificationSchema.safeParse(payload);
     const channel = clientChannel();
     if (
@@ -198,7 +206,7 @@ export function createClientDelivery(
         message.threadId !== null &&
         (message.threadId === focusedThreadHere() ||
           held.has(focusLockName(message.threadId)));
-      if (!focused) display(message);
+      if (!focused) display(message, soundEnabled);
       try {
         localStorage.setItem(
           key,
