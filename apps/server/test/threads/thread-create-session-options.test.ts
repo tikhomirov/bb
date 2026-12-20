@@ -1,5 +1,10 @@
-import { upsertProjectExecutionDefaults } from "@bb/db";
+import {
+  listQueuedThreadMessages,
+  upsertProjectExecutionDefaults,
+} from "@bb/db";
+import { hostDaemonCommandSchema } from "@bb/host-daemon-contract";
 import { threadSchema } from "@bb/domain";
+import { createBbSdk, createHttpTransport } from "@bb/sdk";
 import { describe, expect, it } from "vitest";
 import { waitForQueuedCommand } from "../helpers/commands.js";
 import { readJson } from "../helpers/json.js";
@@ -74,6 +79,8 @@ async function createThread(
     projectId: string;
     sessionOptions?: unknown;
     model?: string | null;
+    providerId?: string;
+    sendAt?: number;
   },
 ) {
   return harness.app.request("/api/v1/threads", {
@@ -82,7 +89,8 @@ async function createThread(
     body: JSON.stringify({
       origin: "app",
       projectId: args.projectId,
-      providerId: "codex",
+      providerId: args.providerId ?? "codex",
+      ...(args.sendAt !== undefined ? { sendAt: args.sendAt } : {}),
       ...(args.model === null ? {} : { model: args.model ?? "gpt-5" }),
       input: [{ type: "text", text: "Start with my options" }],
       ...(args.sessionOptions === undefined
@@ -127,6 +135,90 @@ function seedWorkspace(harness: TestAppHarness, name: string) {
   );
   return { host, session, project };
 }
+
+describe("OpenCode Plan requested before the first dispatch", () => {
+  it("stages and clears the requirement on a pending thread without creating a turn", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, project } = seedWorkspace(harness, "initial-plan");
+      const response = await createThread(harness, {
+        hostId: host.id,
+        projectId: project.id,
+        providerId: "acp-opencode",
+        sendAt: Date.now() + 60_000,
+      });
+      expect(response.status).toBe(201);
+      const thread = threadSchema.parse(await readJson(response));
+      expect(thread.status).toBe("pending");
+      const update = (patch: Record<string, unknown>) =>
+        harness.app.request(`/api/v1/threads/${thread.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+      expect((await update({ sessionOptions: { mode: "plan" } })).status).toBe(
+        400,
+      );
+      const sdk = createBbSdk({
+        transport: createHttpTransport({
+          baseUrl: "http://localhost",
+          fetch: async (input, init) =>
+            harness.app.request(
+              input instanceof URL ? input.href : input,
+              init,
+            ),
+          runtime: "node",
+        }),
+      });
+      await sdk.threads.update({
+        threadId: thread.id,
+        initialOpenCodePlan: true,
+      });
+      expect(resolvePendingThreadSessionOptions(harness.db, thread.id)).toEqual(
+        {
+          mode: "plan",
+        },
+      );
+      expect((await update({ initialOpenCodePlan: false })).status).toBe(200);
+      expect(resolvePendingThreadSessionOptions(harness.db, thread.id)).toEqual(
+        {},
+      );
+      expect((await update({ initialOpenCodePlan: true })).status).toBe(200);
+      const queued = listQueuedThreadMessages(harness.db, thread.id);
+      expect(queued).toHaveLength(1);
+      const [entry] = queued;
+      if (!entry) throw new Error("Initial user message was not queued");
+      const accepted = await harness.app.request(
+        `/api/v1/threads/${thread.id}/queued-messages/${entry.id}/send`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mode: "auto" }),
+        },
+      );
+      expect(accepted.status).toBe(200);
+      const { command } = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.start" && command.threadId === thread.id,
+      );
+      expect(command).toMatchObject({
+        type: "thread.start",
+        requireInitialOpenCodePlan: true,
+        input: [{ type: "text", text: "Start with my options" }],
+        options: { sessionOptions: { mode: "plan" } },
+      });
+      expect(hostDaemonCommandSchema.safeParse(command).success).toBe(true);
+      expect(
+        hostDaemonCommandSchema.safeParse({ ...command, providerId: "codex" })
+          .success,
+      ).toBe(false);
+      expect(
+        hostDaemonCommandSchema.safeParse({ ...command, input: [] }).success,
+      ).toBe(false);
+      expect((await update({ initialOpenCodePlan: false })).status).toBe(409);
+    });
+  });
+});
 
 describe("session options chosen when a thread is created", () => {
   it("sends the choices with the thread's first command, before the provider has reported any option", async () => {

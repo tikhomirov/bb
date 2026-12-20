@@ -1042,6 +1042,7 @@ function updateJson(args: ThreadUpdateArgs): UpdateThreadRequest {
     model: args.model,
     reasoningLevel: args.reasoningLevel,
     sessionOptions: args.sessionOptions,
+    initialOpenCodePlan: args.initialOpenCodePlan,
     visibility: args.visibility,
     parentNotifications: args.parentNotifications,
   };

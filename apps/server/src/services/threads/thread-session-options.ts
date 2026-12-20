@@ -1,4 +1,9 @@
-import { listLatestThreadStateEventRowsByKinds } from "@bb/db";
+import {
+  getStoredProviderSession,
+  getThread,
+  hasThreadStartTurnRequest,
+  listLatestThreadStateEventRowsByKinds,
+} from "@bb/db";
 import type { DbConnection } from "@bb/db";
 import {
   THREAD_SESSION_OPTIONS_STATE_KIND,
@@ -122,6 +127,52 @@ export function resolvePendingThreadSessionOptions(
   return state.optionsReported
     ? pendingSessionOptionSelections(state.options, state.selections)
     : state.selections;
+}
+
+/**
+ * A cold-thread requirement is not an observed provider option. Ship it
+ * with the first start command; only the ACP provider can confirm Plan.
+ */
+export function setInitialOpenCodePlan(
+  deps: Pick<AppDeps, "db" | "hub">,
+  args: { threadId: string; required: boolean },
+): void {
+  const thread = getThread(deps.db, args.threadId);
+  if (!thread || thread.providerId !== "acp-opencode") {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "Initial Plan requires OpenCode.",
+    );
+  }
+  const state = readThreadSessionOptionState(deps.db, thread.id);
+  if (
+    thread.archivedAt !== null ||
+    thread.deletedAt !== null ||
+    (thread.status !== "pending" && thread.status !== "idle") ||
+    state.optionsReported ||
+    hasThreadStartTurnRequest(deps.db, thread.id) ||
+    getStoredProviderSession(deps.db, thread.id).kind !== "none"
+  ) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "Initial Plan can only be changed before the first OpenCode session starts.",
+    );
+  }
+  const selections = { ...state.selections };
+  if (args.required) {
+    selections["mode"] = "plan";
+  } else if (selections["mode"] === "plan") {
+    delete selections["mode"];
+  }
+  if (sameSelections(state.selections, selections)) return;
+  writeThreadSessionOptionSelections(deps, {
+    threadId: thread.id,
+    environmentId: thread.environmentId,
+    providerThreadId: "",
+    selections,
+  });
 }
 
 export function applyThreadSessionOptionPatch(
