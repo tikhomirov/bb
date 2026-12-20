@@ -2606,7 +2606,11 @@ function getSessionByProviderThreadId(
 }
 
 type AcpSessionStartRequest =
-  | { kind: "start"; params: AcpSessionParams }
+  | {
+      kind: "start";
+      params: AcpSessionParams;
+      initialPlanRequested?: boolean;
+    }
   | {
       kind: "resume";
       params: AcpSessionParams;
@@ -3061,6 +3065,18 @@ async function startAgentSession(
         `ACP agent "${agentLabel}" exited while its session was being set up`,
       );
     }
+    if (
+      request.kind === "start" &&
+      request.initialPlanRequested &&
+      dialect.id === "opencode"
+    ) {
+      // Apply the initial Plan request on this native session before publishing
+      // its identity. The construction error path disposes unconfirmed sessions.
+      await applySessionOptionSelections(session, { mode: "plan" }, sessionId);
+      if (session.stopping || connection.exited) {
+        throw new Error("OpenCode session stopped while preparing Plan.");
+      }
+    }
     session.providerThreadId = sessionId;
     bbThreadIdByProviderThreadId.set(sessionId, bbThreadId);
     sendNotification(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
@@ -3289,6 +3305,7 @@ function confirmOpenCodePlan(options: readonly unknown[]): void {
 async function applySessionOptionSelections(
   session: AcpThreadSession,
   selections: SessionOptionSelections,
+  providerThreadId = session.providerThreadId,
 ): Promise<void> {
   const requiresConfirmedPlan =
     session.dialect.id === "opencode" && selections["mode"] === "plan";
@@ -3316,7 +3333,7 @@ async function applySessionOptionSelections(
       if (option.setMethod === "session/set_mode") {
         await session.connection.request({
           method: "session/set_mode",
-          params: { sessionId: session.providerThreadId, modeId: value },
+          params: { sessionId: providerThreadId, modeId: value },
           resultSchema: z.unknown(),
           timeoutMs: ACP_SESSION_CONFIG_TIMEOUT_MS,
         });
@@ -3324,7 +3341,7 @@ async function applySessionOptionSelections(
         result = await session.connection.request({
           method: "session/set_config_option",
           params: {
-            sessionId: session.providerThreadId,
+            sessionId: providerThreadId,
             configId: option.id,
             ...(option.type === "boolean" ? { type: "boolean" } : {}),
             value,
@@ -3343,7 +3360,9 @@ async function applySessionOptionSelections(
     }
     if (requiresConfirmedPlan && optionId === "mode") {
       // A transport acknowledgement is not proof that OpenCode entered Plan.
-      const options = isJsonObject(result) ? result["configOptions"] : undefined;
+      const options = isJsonObject(result)
+        ? result["configOptions"]
+        : undefined;
       confirmOpenCodePlan(Array.isArray(options) ? options : []);
       continue;
     }
@@ -4725,7 +4744,12 @@ async function handleRequest(
                 params: sessionParams,
                 sourceProviderThreadId: request.params.sourceProviderThreadId,
               }
-            : { kind: "start", params: sessionParams },
+            : {
+                kind: "start",
+                params: sessionParams,
+                initialPlanRequested:
+                  params.options.sessionOptions?.["mode"] === "plan",
+              },
       );
       sendResult(request.id, {
         providerThreadId: session.providerThreadId,

@@ -196,6 +196,7 @@ function executionOptions(args: {
   reasoningLevel?: ReasoningLevel;
   serviceTier?: "default" | "fast";
   providerOptions?: Record<string, unknown>;
+  sessionOptions?: Record<string, string | boolean>;
 }): Record<string, unknown> {
   const permissionMode = args.permissionMode ?? "full";
   return {
@@ -218,6 +219,7 @@ function executionOptions(args: {
     ...(args.reasoningLevel ? { reasoningLevel: args.reasoningLevel } : {}),
     ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
     ...(args.providerOptions ? { providerOptions: args.providerOptions } : {}),
+    ...(args.sessionOptions ? { sessionOptions: args.sessionOptions } : {}),
   };
 }
 
@@ -288,6 +290,7 @@ interface StartThreadArgs extends AgentLaunchArgs {
   model?: string;
   reasoningLevel?: ReasoningLevel;
   serviceTier?: "default" | "fast";
+  sessionOptions?: Record<string, string | boolean>;
   additionalWorkspaceWriteRoots?: string[];
   additionalDirectories?: string[];
 }
@@ -8118,6 +8121,73 @@ describe("acp bridge: live session state", () => {
     ).not.toContain("session/prompt");
   });
 
+  it("prepares OpenCode Plan before acknowledging session start without prompting", async () => {
+    const requestLog = join(workspaceDir, "requests.log");
+    const { providerThreadId } = await startThread({
+      dialectId: "opencode",
+      sessionOptions: { mode: "plan" },
+      envVars: {
+        FAKE_ACP_SESSION_OPTIONS: "1",
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_REQUEST_LOG: requestLog,
+      },
+    });
+    const methods = () =>
+      loggedAcpRequests(requestLog).map((request) => request.method);
+    expect(methods()).toContain("session/set_config_option");
+    expect(methods()).not.toContain("session/prompt");
+
+    await completeTurnWith(
+      providerThreadId,
+      "first user message",
+      executionOptions({}),
+    );
+    expect(methods().filter((method) => method === "session/new")).toHaveLength(
+      1,
+    );
+    expect(
+      methods().filter((method) => method === "session/prompt"),
+    ).toHaveLength(1);
+  });
+
+  it.each<{ scenario: string; env: Record<string, string> }>([
+    { scenario: "missing mode", env: {} },
+    {
+      scenario: "rejected option",
+      env: {
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_SESSION_OPTION_REJECTED_VALUE: "plan",
+      },
+    },
+    {
+      scenario: "empty acknowledgement",
+      env: {
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_SESSION_OPTION_ACK_ONLY: "1",
+      },
+    },
+  ])(
+    "rejects initial OpenCode Plan on $scenario without prompting",
+    async ({ env }) => {
+      const requestLog = join(workspaceDir, "requests.log");
+      await expect(
+        startThread({
+          dialectId: "opencode",
+          sessionOptions: { mode: "plan" },
+          envVars: {
+            FAKE_ACP_SESSION_OPTIONS: "1",
+            FAKE_ACP_REQUEST_LOG: requestLog,
+            ...env,
+          },
+        }),
+      ).rejects.toThrow("OpenCode Plan was not confirmed");
+      expect(notifications("thread/identity")).toHaveLength(0);
+      expect(
+        loggedAcpRequests(requestLog).map((request) => request.method),
+      ).not.toContain("session/prompt");
+    },
+  );
+
   it("dispatches an OpenCode prompt only after confirmed Plan", async () => {
     const requestLog = join(workspaceDir, "requests.log");
     const { providerThreadId } = await startThread({
@@ -8132,7 +8202,9 @@ describe("acp bridge: live session state", () => {
       ...executionOptions({}),
       sessionOptions: { mode: "plan" },
     });
-    const methods = loggedAcpRequests(requestLog).map((request) => request.method);
+    const methods = loggedAcpRequests(requestLog).map(
+      (request) => request.method,
+    );
     expect(methods.indexOf("session/set_config_option")).toBeGreaterThan(-1);
     expect(methods.indexOf("session/set_config_option")).toBeLessThan(
       methods.indexOf("session/prompt"),
