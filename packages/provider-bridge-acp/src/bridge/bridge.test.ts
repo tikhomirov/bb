@@ -8080,6 +8080,65 @@ describe("acp bridge: live session state", () => {
     expect(setConfigRequests(requestLog)).toHaveLength(2);
   });
 
+  it.each<{ scenario: string; env: Record<string, string> }>([
+    { scenario: "missing mode", env: {} },
+    {
+      scenario: "rejected Plan",
+      env: {
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_SESSION_OPTION_REJECTED_VALUE: "plan",
+      },
+    },
+    {
+      scenario: "Plan ACK without provider evidence",
+      env: {
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_SESSION_OPTION_ACK_ONLY: "1",
+      },
+    },
+  ])("holds the OpenCode prompt on $scenario", async ({ env }) => {
+    const requestLog = join(workspaceDir, "requests.log");
+    const { providerThreadId } = await startThread({
+      dialectId: "opencode",
+      envVars: {
+        FAKE_ACP_SESSION_OPTIONS: "1",
+        FAKE_ACP_REQUEST_LOG: requestLog,
+        ...env,
+      },
+    });
+    const turnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "must not dispatch", mentions: [] }],
+      options: { ...executionOptions({}), sessionOptions: { mode: "plan" } },
+    });
+    expect((await waitForResponse(turnId)).error?.message).toContain(
+      "OpenCode Plan was not confirmed",
+    );
+    expect(
+      loggedAcpRequests(requestLog).map((request) => request.method),
+    ).not.toContain("session/prompt");
+  });
+
+  it("dispatches an OpenCode prompt only after confirmed Plan", async () => {
+    const requestLog = join(workspaceDir, "requests.log");
+    const { providerThreadId } = await startThread({
+      dialectId: "opencode",
+      envVars: {
+        FAKE_ACP_SESSION_OPTIONS: "1",
+        FAKE_ACP_SESSION_OPTION_ID: "mode",
+        FAKE_ACP_REQUEST_LOG: requestLog,
+      },
+    });
+    await completeTurnWith(providerThreadId, "synthetic input", {
+      ...executionOptions({}),
+      sessionOptions: { mode: "plan" },
+    });
+    const methods = loggedAcpRequests(requestLog).map((request) => request.method);
+    expect(methods.indexOf("session/set_config_option")).toBeGreaterThan(-1);
+    expect(methods.indexOf("session/set_config_option")).toBeLessThan(
+      methods.indexOf("session/prompt"),
+    );
+  });
+
   it("never sends a value the option does not offer", async () => {
     const requestLog = join(workspaceDir, "requests.log");
     const { providerThreadId } = await startThread({

@@ -3272,10 +3272,26 @@ function publishThreadState(
   ]);
 }
 
+function confirmOpenCodePlan(options: readonly unknown[]): void {
+  const matches = options.filter(
+    (option) => isJsonObject(option) && option["id"] === "mode",
+  );
+  const mode = matches[0];
+  if (
+    matches.length !== 1 ||
+    !isJsonObject(mode) ||
+    mode["currentValue"] !== "plan"
+  ) {
+    throw new Error("OpenCode Plan was not confirmed; no prompt was sent.");
+  }
+}
+
 async function applySessionOptionSelections(
   session: AcpThreadSession,
   selections: SessionOptionSelections,
 ): Promise<void> {
+  const requiresConfirmedPlan =
+    session.dialect.id === "opencode" && selections["mode"] === "plan";
   for (const [optionId, value] of Object.entries(selections)) {
     const option = session.model
       .snapshot()
@@ -3325,12 +3341,21 @@ async function applySessionOptionSelections(
       });
       continue;
     }
+    if (requiresConfirmedPlan && optionId === "mode") {
+      // A transport acknowledgement is not proof that OpenCode entered Plan.
+      const options = isJsonObject(result) ? result["configOptions"] : undefined;
+      confirmOpenCodePlan(Array.isArray(options) ? options : []);
+      continue;
+    }
     if (!isJsonObject(result) || !("configOptions" in result)) {
       publishSessionStateEvents(
         session,
         session.model.applyConfigOptionValue(optionId, value),
       );
     }
+  }
+  if (requiresConfirmedPlan) {
+    confirmOpenCodePlan(session.model.snapshot().configOptions);
   }
 }
 
