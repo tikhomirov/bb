@@ -132,10 +132,15 @@ export function createThreadMutationOptions(queryClient: QueryClient) {
       }),
     onMutate: async () => beginCreateThreadTransaction({ queryClient }),
     onSuccess: (thread, variables) => {
-      notifyComposerSubmitted({
-        kind: "new-thread",
-        projectId: variables.projectId,
-      });
+      notifyComposerSubmitted(
+        {
+          kind: "new-thread",
+          projectId: variables.projectId,
+        },
+        variables.pluginSubmission === undefined
+          ? {}
+          : { pluginSubmission: variables.pluginSubmission },
+      );
       if (thread.queuedMessageCount > 0) {
         void prefetchThreadQueuedMessages({
           queryClient,
@@ -183,7 +188,12 @@ export function sendThreadMessageMutationOptions(queryClient: QueryClient) {
       });
     },
     onSuccess: (data, variables, context) => {
-      notifyComposerSubmitted({ kind: "thread", threadId: variables.id });
+      notifyComposerSubmitted(
+        { kind: "thread", threadId: variables.id },
+        variables.pluginSubmission === undefined
+          ? {}
+          : { pluginSubmission: variables.pluginSubmission },
+      );
       applySendThreadMessageSuccess({
         queryClient,
         realtimeConnected: wsManager.getConnectionState() === "connected",

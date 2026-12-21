@@ -926,6 +926,8 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "ComposerSendMenuItem",
           "ExperimentalComposerActionContext",
           "ComposerSubmitOptions",
+          "PluginComposerApi.experimental_setSubmissionData",
+          "PluginComposerApi.experimental_instanceId",
         ],
         firstParty: ["Automations", "BB guide", "Drafts", "Send later"],
       },

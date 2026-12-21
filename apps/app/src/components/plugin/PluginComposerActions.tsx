@@ -351,7 +351,11 @@ function PluginComposerPlusMenuEntryContent({
       onSelect={() => {
         onSelected?.({
           restoreComposerFocus: () => {
-            if (!getComposerEditorBridge(composer.key)?.isPopupOpen())
+            if (
+              !getComposerEditorBridge(
+                composer.experimental_instanceId,
+              )?.isPopupOpen()
+            )
               composer.focus();
           },
           selectedElement: document.activeElement,

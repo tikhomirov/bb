@@ -20,6 +20,7 @@ import { getSettingsTargetPath } from "@/components/settings/settings-sections";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -732,6 +733,7 @@ export function NewThreadComposer({
 }: NewThreadComposerProps) {
   const navigate = useNavigate();
   const navigateRoute = useImmediateRouteNavigate();
+  const composerInstanceId = useId();
   const [localPromptBoxFocusRequest, setLocalPromptBoxFocusRequest] = useState<
     number | null
   >(null);
@@ -2120,6 +2122,7 @@ export function NewThreadComposer({
     () => ({
       scope: { kind: "new-thread", projectId },
       textEffectKey: promptDraft.storageKey,
+      instanceKey: `${promptDraft.storageKey}#${composerInstanceId}`,
       getCurrent: promptDraft.getCurrent,
       subscribeDraft: promptDraft.subscribe,
       getSelection,
@@ -2130,6 +2133,7 @@ export function NewThreadComposer({
       setSelection,
     }),
     [
+      composerInstanceId,
       focusPromptBox,
       getSelection,
       projectId,

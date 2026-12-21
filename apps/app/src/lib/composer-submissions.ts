@@ -1,26 +1,44 @@
+import type { ComposerSubmissionEvent } from "@get-bb/plugin-sdk";
 import {
   composerScopeIdentity,
   type ComposerScopeIdentityInput,
 } from "@/components/plugin/plugin-composer-host";
-import { createKeyedListeners } from "./keyed-listeners";
 
-const listeners = createKeyedListeners<string>();
+type ComposerSubmissionListener = (event: ComposerSubmissionEvent) => void;
+
+const listenersByScope = new Map<string, Set<ComposerSubmissionListener>>();
 
 export function subscribeComposerSubmitted(
   scope: ComposerScopeIdentityInput,
-  listener: () => void,
+  listener: ComposerSubmissionListener,
 ): () => void {
-  return listeners.subscribe(composerScopeIdentity(scope), () => {
+  const key = composerScopeIdentity(scope);
+  let listeners = listenersByScope.get(key);
+  if (listeners === undefined) {
+    listeners = new Set();
+    listenersByScope.set(key, listeners);
+  }
+  const entry: ComposerSubmissionListener = (event) => {
     try {
-      listener();
+      listener(event);
     } catch (error) {
       console.error("Composer submission listener failed", error);
     }
-  });
+  };
+  listeners.add(entry);
+  return () => {
+    const current = listenersByScope.get(key);
+    if (current === undefined) return;
+    current.delete(entry);
+    if (current.size === 0) listenersByScope.delete(key);
+  };
 }
 
 export function notifyComposerSubmitted(
   scope: ComposerScopeIdentityInput,
+  event: ComposerSubmissionEvent = {},
 ): void {
-  listeners.notify(composerScopeIdentity(scope));
+  const listeners = listenersByScope.get(composerScopeIdentity(scope));
+  if (listeners === undefined) return;
+  for (const listener of [...listeners]) listener(event);
 }

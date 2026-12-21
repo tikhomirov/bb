@@ -195,7 +195,7 @@ function SchemeLikeFileLinkProbe() {
 
 let capturedComposerVisualSetters: Pick<
   PluginComposerApi,
-  "setTextEffect" | "setInputLock"
+  "setTextEffect" | "setInputLock" | "experimental_setSubmissionData"
 > | null = null;
 let capturedComposerSetSelection: PluginComposerApi["setSelection"] | null =
   null;
@@ -221,6 +221,7 @@ function ComposerProbe() {
   capturedComposerVisualSetters = {
     setTextEffect: composer.setTextEffect,
     setInputLock: composer.setInputLock,
+    experimental_setSubmissionData: composer.experimental_setSubmissionData,
   };
   capturedComposerSetSelection = composer.setSelection;
   return (
@@ -1649,23 +1650,32 @@ describe("renderSlot", () => {
 
       setters.setTextEffect({ className: "improve-shimmer" });
       setters.setInputLock(true);
+      setters.experimental_setSubmissionData({ intentId: "intent-1" });
       expect(slot.composer.textEffect).toEqual({
         className: "improve-shimmer",
       });
       expect(slot.composer.inputLocked).toBe(true);
+      expect(slot.composer.submissionData).toEqual({ intentId: "intent-1" });
 
       if (control === "top-level") slot.unmount();
       else slot.lifecycle.unmount();
       expect(slot.composer.textEffect).toBeNull();
       expect(slot.composer.inputLocked).toBe(false);
+      expect(slot.composer.submissionData).toBeNull();
 
       setters.setTextEffect({ className: "late-effect" });
       setters.setInputLock(true);
+      setters.experimental_setSubmissionData({ intentId: "late" });
       expect(slot.composer.textEffect).toBeNull();
+      expect(slot.composer.inputLocked).toBe(false);
+      expect(slot.composer.submissionData).toBeNull();
       expect(slot.composer.textEffectCalls).toEqual([
         { className: "improve-shimmer" },
       ]);
       expect(slot.composer.inputLockCalls).toEqual([true]);
+      expect(slot.composer.submissionDataCalls).toEqual([
+        { intentId: "intent-1" },
+      ]);
     }
   });
 });

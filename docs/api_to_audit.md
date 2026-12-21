@@ -5752,7 +5752,9 @@ deprecated since #4474: it still removes the calling plugin's matching
 mentions from the unsent draft, but warns once at runtime, and `replace`
 supersedes it. `PluginComposerApi.onSubmitted(listener)` observes successful
 local thread-send, queue-create and new-thread-create mutations in the
-composer's scope. It is a local UI notification, not a server event.
+composer's scope and passes the submitted `pluginSubmission` envelope when
+one traveled with the submission. It is a local UI notification, not a server
+event.
 
 Docs: `frontend-hooks-and-ui.md`.
 
@@ -5776,7 +5778,15 @@ queue or steer request the shortcuts build, so a scheduled steer steers the
 turn running at its time. `experimental_data` reaches every `message.dispatch`
 hook on the initial attempt as an `experimental_submission` envelope carrying
 the submitting plugin's id. Core validates the data as JSON but neither
-persists nor interprets it.
+persists nor interprets it. `experimental_setSubmissionData(data)` attaches
+the same envelope to ordinary submissions from that composer — Enter, the
+send button, modifier+Enter and voice input — until cleared with `null` or
+released when the calling slot unmounts or its composer scope changes; data
+passed explicitly to `submit({ experimental_data })` overrides it for that
+call. When more than one plugin sets data on one composer, the most recently
+set data is attached. `experimental_instanceId` identifies one mounted
+composer instance (distinct even for two composers sharing one draft `key`),
+so plugins can keep per-composer state and intents separate.
 
 There is one implementation. The host's `ComposerBox` publishes `submit` on
 the composer editor bridge for every composer plugin; it picks Enter's handler,

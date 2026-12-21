@@ -38,6 +38,7 @@ import {
   type ComposerDraftSnapshot,
   type ComposerMention,
   type ComposerSelection,
+  type ComposerSubmissionEvent,
   type ComposerSubmitOptions,
   type ComposerView,
   type ExperimentalTabRegistration,
@@ -359,6 +360,8 @@ export interface ComposerLog {
   readonly draft: ComposerDraftSnapshot;
   /** The key `useComposer().key` reports for the current scope. */
   readonly key: string;
+  /** The id `useComposer().experimental_instanceId` reports. */
+  readonly instanceId: string;
   /** Latest host-provided composer scope. */
   readonly scope: PluginComposerScope;
   /** Current picker snapshot, or null for a composer without pickers. */
@@ -371,6 +374,9 @@ export interface ComposerLog {
   /** Whether this plugin currently holds the composer input lock. */
   inputLocked: boolean;
   inputLockCalls: boolean[];
+  /** Latest plugin submission data set for this composer, or null. */
+  submissionData: JsonValue | null;
+  submissionDataCalls: Array<JsonValue | null>;
   quotes: string[];
   mentions: PluginComposerMention[];
   focusCount: number;
@@ -547,6 +553,8 @@ function TestSidebarNavigationIcon({
     />
   );
 }
+
+let testComposerInstanceSequence = 0;
 
 function testComposerKey(scope: PluginComposerScope): string {
   switch (scope.kind) {
@@ -3826,6 +3834,7 @@ export function renderSlot<
             : {}),
           ...options.composer?.selection,
         };
+  const composerInstanceId = `${testComposerKey(composerScope)}#${++testComposerInstanceSequence}`;
 
   let composerText = options.composer?.text ?? "";
   let composerMentions: ComposerMention[] = [
@@ -3896,6 +3905,9 @@ export function renderSlot<
     get key() {
       return testComposerKey(composerScope);
     },
+    get instanceId() {
+      return composerInstanceId;
+    },
     get scope() {
       return composerScope;
     },
@@ -3909,6 +3921,8 @@ export function renderSlot<
     textEffectCalls: [],
     inputLocked: false,
     inputLockCalls: [],
+    submissionData: null,
+    submissionDataCalls: [],
     quotes: [],
     mentions: [],
     focusCount: 0,
@@ -3918,11 +3932,14 @@ export function renderSlot<
   const composerOwnership = { active: true };
   const composerIsAvailable = () =>
     composerOwnership.active || composerScope.kind !== "queued-message";
-  const submissionListeners = new Set<() => void>();
+  const submissionListeners = new Set<
+    (event: ComposerSubmissionEvent) => void
+  >();
   const composerTarget: ComposerHandleTarget = {
     get key() {
       return testComposerKey(composerScope);
     },
+    instanceId: composerInstanceId,
     get scope() {
       return composerScope;
     },
@@ -3972,7 +3989,9 @@ export function renderSlot<
           : { experimental_data: pluginSubmission.data }),
       });
       commitComposerDraft("", []);
-      for (const listener of submissionListeners) listener();
+      const event: ComposerSubmissionEvent =
+        pluginSubmission === undefined ? {} : { pluginSubmission };
+      for (const listener of submissionListeners) listener(event);
     },
     insertAtCursor(value, block) {
       composerTarget.setDraft(
@@ -4016,6 +4035,11 @@ export function renderSlot<
         if (!composerOwnership.active) return;
         composerLog.inputLocked = locked;
         composerLog.inputLockCalls.push(locked);
+      },
+      setSubmissionData(data) {
+        if (!composerOwnership.active) return;
+        composerLog.submissionData = data;
+        composerLog.submissionDataCalls.push(data);
       },
       onSubmitted(listener) {
         submissionListeners.add(listener);
@@ -4167,6 +4191,7 @@ export function renderSlot<
     composerOwnership.active = false;
     composerLog.textEffect = null;
     composerLog.inputLocked = false;
+    composerLog.submissionData = null;
   };
   let pageTitle: ExperimentalPageTitle | null = null;
   const usePageTitle = registration.experimental_usePageTitle;

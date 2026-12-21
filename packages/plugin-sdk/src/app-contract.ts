@@ -5537,6 +5537,20 @@ export interface PluginComposerMention {
  * `setSelection` throw "This composer is no longer available"; the older
  * text methods log a warning and do nothing.
  */
+/**
+ * Details of one successful local composer submission, delivered to
+ * `PluginComposerApi.onSubmitted` listeners.
+ */
+export interface ComposerSubmissionEvent {
+  /**
+   * The plugin-owned data that traveled with this submission, when there was
+   * one. Present for explicit `submit({ experimental_data })` data and for
+   * data set with `experimental_setSubmissionData` (from this or another
+   * plugin).
+   */
+  pluginSubmission?: { pluginId: string; data: JsonValue };
+}
+
 export interface PluginComposerApi {
   /** Open this plugin's registered composer popup by popup id in this mounted composer. Returns false for an unavailable, suppressed or out-of-scope popup. */
   experimental_openPopup(popupId: string): boolean;
@@ -5549,6 +5563,13 @@ export interface PluginComposerApi {
    * and per editing session for queued-message and sent-message editors.
    */
   readonly key: string;
+  /**
+   * Identity for this mounted composer instance. Unlike `key`, which follows
+   * the draft and can be shared by two composers editing the same draft (for
+   * example two new-thread panes), every mounted composer has its own id;
+   * all slots of one composer share it.
+   */
+  readonly experimental_instanceId: string;
   /** `"compact"` in the collapsed single-line layout, otherwise `"expanded"`. */
   readonly layout: "expanded" | "compact";
   /** The thread's agent is running or stopping. Always false in a new-thread composer. */
@@ -5637,6 +5658,18 @@ export interface PluginComposerApi {
    */
   setInputLock(locked: boolean): void;
   /**
+   * Attach opaque JSON to submissions made from this composer, including
+   * Enter, the send button, modifier+Enter and voice input. It reaches every
+   * dispatch hook on the initial attempt as an `experimental_submission`
+   * envelope carrying the calling plugin's id, like the data passed to
+   * `submit({ experimental_data })`; explicit data on `submit` overrides it
+   * for that call. Pass `null` to clear it. Values must be JSON. Data is
+   * scoped to the calling plugin and automatically clears when the slot
+   * unmounts or its composer scope changes. When more than one plugin sets
+   * data on one composer, the most recently set data is attached.
+   */
+  experimental_setSubmissionData(data: JsonValue | null): void;
+  /**
    * @internal Legacy quoting method; retained at runtime for older plugins.
    * Append text to the draft as a `> ` blockquote block and focus the
    * composer. Blank text is a no-op. This is the "reference this selection
@@ -5651,8 +5684,8 @@ export interface PluginComposerApi {
   insertMention(mention: PluginComposerMention): void;
   /** @internal Legacy mention removal; retained at runtime for older plugins. */
   removeMention(mention: { provider: string; id: string }): void;
-  /** Subscribe to successful local submissions in this composer scope, including accepted queued messages. Failed sends and draft clearing do not notify. Dispose on unmount. */
-  onSubmitted(listener: () => void): () => void;
+  /** Subscribe to successful local submissions in this composer scope, including accepted queued messages. Failed sends and draft clearing do not notify. Dispose on unmount. The listener receives the plugin submission envelope that traveled with that submission, when there was one. */
+  onSubmitted(listener: (event: ComposerSubmissionEvent) => void): () => void;
   /** Focus the composer caret at the end of the draft. */
   focus(): void;
   /**
@@ -5743,7 +5776,9 @@ export interface PluginComposerApi {
   /** @internal Old name of `removeMention`; kept for plugins built against older SDKs. */
   experimental_removeMention(mention: { provider: string; id: string }): void;
   /** @internal Old name of `onSubmitted`; kept for plugins built against older SDKs. */
-  experimental_onSubmitted(listener: () => void): () => void;
+  experimental_onSubmitted(
+    listener: (event: ComposerSubmissionEvent) => void,
+  ): () => void;
   /** @internal Old name of `submit`; kept for plugins built against older SDKs. */
   experimental_submit(options: ComposerSubmitOptions): Promise<void>;
   /** @internal Old name of `setSelection`; kept for plugins built against older SDKs. */
@@ -6051,10 +6086,12 @@ export interface NewThreadRequest {
   /**
    * The `experimental_data` a plugin passed to `useComposer().submit` from
    * this composer, such as a send-menu row's (Drafts' "Save draft"), stamped
-   * with that plugin's id. Present only for such a submission. Forward it to
-   * `threads.spawn` unchanged: the server hands it to dispatch hooks on the
-   * first attempt as `experimental_submission`, which is how the row's plugin
-   * acts on the send. Dropping it sends the message as an ordinary one.
+   * with that plugin's id, or the data set with
+   * `useComposer().experimental_setSubmissionData`. Present only for such a
+   * submission. Forward it to `threads.spawn` unchanged: the server hands it
+   * to dispatch hooks on the first attempt as `experimental_submission`,
+   * which is how the row's plugin acts on the send. Dropping it sends the
+   * message as an ordinary one.
    */
   pluginSubmission?: { pluginId: string; data: JsonValue };
 }
@@ -6203,8 +6240,10 @@ export interface FollowUpRequest {
   sendAt?: number;
   /**
    * The `experimental_data` a plugin passed to `useComposer().submit` from
-   * this composer, such as Drafts' "Save draft", stamped with that plugin's
-   * id. Forward it unchanged so that plugin's dispatch hook can act on it.
+   * this composer, such as Drafts' "Save draft", or the data set with
+   * `useComposer().experimental_setSubmissionData`, stamped with that
+   * plugin's id. Forward it unchanged so that plugin's dispatch hook can act
+   * on it.
    */
   pluginSubmission?: { pluginId: string; data: JsonValue };
 }

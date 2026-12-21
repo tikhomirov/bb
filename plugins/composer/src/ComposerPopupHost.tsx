@@ -2,6 +2,8 @@ import { useEffect, type ReactNode, type RefObject } from "react";
 import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { ResponsiveDrawerShell } from "@/components/ui/responsive-overlay";
 import { cn } from "@/lib/utils";
+import { useComposerPopupMaxHeight } from "./useComposerPopupMaxHeight";
+import { useComposerPopupOverlayAnchor } from "./useComposerPopupOverlayAnchor";
 
 interface ComposerPopupHostProps {
   open: boolean;
@@ -61,8 +63,10 @@ function ComposerPopupContent({
   interactive,
   popupKey,
   popupRef,
+  composerRef,
   children,
 }: ComposerPopupHostProps & { drawer: boolean }) {
+  const overlay = interactive && !drawer;
   useEffect(() => {
     if (!open || !interactive) return;
     const frame = window.requestAnimationFrame(() => {
@@ -73,6 +77,13 @@ function ComposerPopupContent({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [interactive, open, popupKey, popupRef]);
+  useComposerPopupOverlayAnchor(popupRef, composerRef, open && overlay);
+  useComposerPopupMaxHeight(
+    popupRef,
+    overlay ? "top" : placement,
+    open && interactive && !drawer,
+    popupKey,
+  );
   return (
     <div
       ref={popupRef}
@@ -81,10 +92,14 @@ function ComposerPopupContent({
       aria-label={interactive ? label : undefined}
       className={
         drawer
-          ? undefined
+          ? "min-h-0 flex-1 overflow-y-auto overscroll-contain"
           : cn(
               "absolute -left-px -right-px z-20",
-              placement === "top" ? "bottom-full mb-2" : "top-full mt-2",
+              overlay
+                ? "overflow-y-auto overscroll-contain"
+                : placement === "top"
+                  ? "bottom-full mb-2"
+                  : "top-full mt-2",
             )
       }
     >

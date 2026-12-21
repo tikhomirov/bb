@@ -21,6 +21,7 @@ import type { PromptDraftState } from "@bb/client-core";
 export interface PluginComposerHost {
   scope: PluginComposerScope;
   textEffectKey: string;
+  instanceKey?: string;
   getCurrent(): PromptDraftState;
   subscribeDraft(listener: () => void): () => void;
   getSelection?(): ComposerSelection;

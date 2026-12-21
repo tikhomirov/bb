@@ -20,6 +20,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   ComposerView,
+  ComposerSubmissionEvent,
   PluginComposerApi,
   PluginComposerScope,
   PluginComposerTextEffect,
@@ -67,6 +68,7 @@ import { useThread } from "@/hooks/queries/thread-queries";
 import { useSystemEnvironmentProviders } from "@/hooks/queries/environment-provider-queries";
 import { requestComposerFocus } from "@/lib/composer-focus-requests";
 import { setComposerTextEffect } from "@/lib/composer-text-effects";
+import { setComposerSubmissionData } from "@/lib/composer-submission-data";
 import { createKeyedListeners } from "@/lib/keyed-listeners";
 import {
   usePromptDraftController,
@@ -627,7 +629,8 @@ export function useComposer(): PluginComposerApi {
     getNoComposerSelection,
   );
   const textEffectKey = composerHost?.textEffectKey ?? routeDraft.storageKey;
-  useComposerEditorBridge(textEffectKey);
+  const submissionKey = composerHost?.instanceKey ?? textEffectKey;
+  useComposerEditorBridge(submissionKey);
 
   const scope = useFallbackComposerScope(composerHost?.scope);
   const scopeOwnershipKey = [
@@ -650,7 +653,21 @@ export function useComposer(): PluginComposerApi {
     scopeOwnership.invalidate();
     setComposerTextEffect(textEffectKey, pluginId, null, visualStateOwner);
     setComposerInputLock(textEffectKey, pluginId, false, visualStateOwner);
-  }, [pluginId, scopeOwnership, textEffectKey, visualStateOwner]);
+    setComposerSubmissionData(
+      submissionKey,
+      pluginId,
+      null,
+      visualStateOwner,
+      visualStateOwnerOrder,
+    );
+  }, [
+    pluginId,
+    scopeOwnership,
+    submissionKey,
+    textEffectKey,
+    visualStateOwner,
+    visualStateOwnerOrder,
+  ]);
   const registerVisualStateOwner = useCallback(() => {
     slotOwnershipRegistry?.register(visualStateOwner, releaseVisualState);
   }, [releaseVisualState, slotOwnershipRegistry, visualStateOwner]);
@@ -689,6 +706,27 @@ export function useComposer(): PluginComposerApi {
       visualStateOwner,
     ],
   );
+  const setSubmissionData = useCallback(
+    (data: JsonValue | null) => {
+      if (!scopeOwnership.isActive()) return;
+      if (data !== null) registerVisualStateOwner();
+      setComposerSubmissionData(
+        submissionKey,
+        pluginId,
+        data,
+        visualStateOwner,
+        visualStateOwnerOrder,
+      );
+    },
+    [
+      pluginId,
+      registerVisualStateOwner,
+      scopeOwnership,
+      submissionKey,
+      visualStateOwner,
+      visualStateOwnerOrder,
+    ],
+  );
   useEffect(() => {
     scopeOwnership.activate();
     return () => {
@@ -710,7 +748,7 @@ export function useComposer(): PluginComposerApi {
     [submissionSubscriptions],
   );
   const onSubmitted = useCallback(
-    (listener: () => void) => {
+    (listener: (event: ComposerSubmissionEvent) => void) => {
       const unsubscribe = subscribeComposerSubmitted(scope, listener);
       submissionSubscriptions.add(unsubscribe);
       return () => {
@@ -743,9 +781,17 @@ export function useComposer(): PluginComposerApi {
       composerHandleController(pluginId, source, {
         setTextEffect,
         setInputLock,
+        setSubmissionData,
         onSubmitted,
       }),
-    [onSubmitted, pluginId, setInputLock, setTextEffect, source],
+    [
+      onSubmitted,
+      pluginId,
+      setInputLock,
+      setSubmissionData,
+      setTextEffect,
+      source,
+    ],
   );
   const [binding, setBinding] = useState(() =>
     createComposerHandleBinding(textEffectKey, controller),

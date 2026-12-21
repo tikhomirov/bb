@@ -354,7 +354,8 @@ Host components:
   serviceTier?, sessionOptions?, executionInputSources, environment, input }`
   (`sessionOptions` only when the user changed an agent option the provider
   declares), plus `sendAt` for a scheduled send and `pluginSubmission` when a
-  plugin row such as Drafts' "Save draft" submitted with `experimental_data`;
+  plugin row such as Drafts' "Save draft" submitted with `experimental_data`
+  or a composer slot called `useComposer().experimental_setSubmissionData`;
   keep both, or those rows turn into ordinary sends. Hand it to
   `useSdk().threads.spawn` from the frontend (or forward it verbatim to your
   backend rpc and `bb.sdk.threads.spawn` when the create needs server-side

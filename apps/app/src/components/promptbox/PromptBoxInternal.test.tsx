@@ -783,11 +783,12 @@ describe("ComposerBox composer popups", () => {
       const popup = await screen.findByRole("dialog", {
         name: "Saved prompts",
       });
-      expect(
-        popup.classList.contains(
-          placement === "top" ? "bottom-full" : "top-full",
-        ),
-      ).toBe(true);
+      expect(popup.classList.contains("overflow-y-auto")).toBe(true);
+      expect(popup.classList.contains("bottom-full")).toBe(false);
+      expect(popup.classList.contains("top-full")).toBe(false);
+      expect(popup.style.top).toBe("auto");
+      expect(popup.style.marginBottom).toBe("0px");
+      expect(popup.style.bottom).toBe("8px");
       await waitFor(() =>
         expect(document.activeElement).toBe(within(popup).getByRole("textbox")),
       );
@@ -799,6 +800,59 @@ describe("ComposerBox composer popups", () => {
         screen.queryByRole("dialog", { name: "Saved prompts" }),
       ).toBeNull();
       await waitForPromptFocus();
+    },
+  );
+
+  it.each(["top", "bottom"] as const)(
+    "anchors a long plugin popup above the action row, bounds it to the visible area at %s and scrolls inside it",
+    async (placement) => {
+      registerPopup();
+      const nativeGetBoundingClientRect =
+        HTMLElement.prototype.getBoundingClientRect;
+      let formTop = 600;
+      const rect = (top: number, bottom: number) =>
+        new DOMRect(0, top, 600, bottom - top);
+      const anchorOffset = 50 + 8;
+      const popupBottom = () => formTop + 100 - anchorOffset;
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          if (
+            this.hasAttribute("data-promptbox-typeahead-menu") &&
+            this.getAttribute("role") === "dialog"
+          ) {
+            return rect(popupBottom() - 150, popupBottom());
+          }
+          if (this.hasAttribute("data-promptbox-action-row")) {
+            return rect(formTop + 50, formTop + 100);
+          }
+          if (this.matches("form[data-promptbox]")) {
+            return rect(formTop, formTop + 100);
+          }
+          if (this.hasAttribute("data-app-content-shell")) {
+            return rect(0, 760);
+          }
+          return nativeGetBoundingClientRect.call(this);
+        });
+      onTestFinished(() => rectSpy.mockRestore());
+      const { view } = renderPromptBox("long prompt", {
+        props: { mentionMenuPlacement: placement },
+      });
+      view.container.setAttribute("data-app-content-shell", "");
+      await waitForPromptFocus();
+      await openPopupFromMenu();
+      const popup = await screen.findByRole("dialog", {
+        name: "Saved prompts",
+      });
+      expect(popup.classList.contains("overflow-y-auto")).toBe(true);
+      expect(popup.style.bottom).toBe(`${anchorOffset}px`);
+      expect(popup.style.maxHeight).toBe(`${popupBottom() - 0 - 0 - 8}px`);
+
+      formTop = 400;
+      fireEvent(window, new Event("resize"));
+      await waitFor(() =>
+        expect(popup.style.maxHeight).toBe(`${popupBottom() - 0 - 0 - 8}px`),
+      );
     },
   );
 
@@ -938,6 +992,12 @@ describe("ComposerBox composer popups", () => {
     const search = await screen.findByRole("textbox", {
       name: "Search saved prompts",
     });
+    expect(
+      screen
+        .getByRole("textbox", { name: "Search saved prompts" })
+        .closest("[data-promptbox-typeahead-menu]")
+        ?.classList.contains("overflow-y-auto"),
+    ).toBe(true);
     expect(view.container.hasAttribute("inert")).toBe(false);
     expect(view.container.hasAttribute("aria-hidden")).toBe(false);
     fireEvent.change(search, { target: { value: "keep this" } });
@@ -965,6 +1025,40 @@ describe("ComposerBox composer popups", () => {
 });
 
 describe("ComposerBox controlled value sync", () => {
+  it("publishes the editor bridge under the mounted composer instance key", () => {
+    const emptyDraft = {
+      text: "",
+      mentions: [],
+      attachments: [],
+    };
+    const host: PluginComposerHost = {
+      scope: { kind: "new-thread", projectId: "proj_shared" },
+      textEffectKey: "shared-new-thread-draft",
+      instanceKey: "shared-new-thread-draft#pane-a",
+      getCurrent: () => emptyDraft,
+      subscribeDraft: () => () => {},
+      setDraft: () => {},
+      focus: () => {},
+    };
+    const view = render(
+      <PluginComposerHostProvider value={host}>
+        <ControlledComposerBox
+          {...createPromptBoxProps({
+            value: "Shared draft",
+          })}
+        />
+      </PluginComposerHostProvider>,
+    );
+    expect(
+      getComposerEditorBridge("shared-new-thread-draft#pane-a"),
+    ).not.toBeNull();
+    expect(getComposerEditorBridge("shared-new-thread-draft")).toBeNull();
+    view.unmount();
+    expect(
+      getComposerEditorBridge("shared-new-thread-draft#pane-a"),
+    ).toBeNull();
+  });
+
   it("suppresses and restores plugin customizations without remounting the editor, keeping plus-menu rows", () => {
     setPluginSlotRegistrations(
       "pending-test",
@@ -1827,6 +1921,103 @@ describe("ComposerBox programmatic submit", () => {
     await waitFor(() => expect(submitted).toEqual(["enter", "steer"]));
     expect(steer).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("attaches plugin submission data set on the composer to ordinary submits and lets explicit data override it", async () => {
+    const send = vi.fn();
+    function SubmissionDataSetter() {
+      const composer = useComposer();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              composer.experimental_setSubmissionData({ intentId: "intent-1" })
+            }
+          >
+            Set submission data
+          </button>
+          <button
+            type="button"
+            onClick={() => composer.experimental_setSubmissionData(null)}
+          >
+            Clear submission data
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void composer.submit({ experimental_data: { kind: "explicit" } });
+            }}
+          >
+            Explicit plugin submit
+          </button>
+        </>
+      );
+    }
+    setPluginSlotRegistrations(
+      "submission-data-setter",
+      pluginRegistrationSet([
+        {
+          id: "tools",
+          actions: [{ id: "set-data", component: SubmissionDataSetter }],
+        },
+      ]),
+    );
+    const host: PluginComposerHost = {
+      scope: {
+        kind: "thread",
+        threadId: "thread-submission-data",
+        projectId: "proj_test",
+        environmentId: null,
+      },
+      textEffectKey: "promptbox-submission-data-test",
+      getCurrent: () => ({ ...emptyPromptDraftState(), text: "Ship it" }),
+      subscribeDraft: () => () => {},
+      setDraft: vi.fn(),
+      focus: vi.fn(),
+      sendsOnEnter: true,
+    };
+    render(
+      <PluginComposerHostProvider value={host}>
+        <ControlledComposerBox
+          {...createPromptBoxProps({
+            value: "Ship it",
+            onSubmit: send,
+          })}
+        />
+      </PluginComposerHostProvider>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set submission data" }),
+    );
+    fireEvent.keyDown(getPromptEditorElement(), { key: "Enter" });
+    await waitFor(() =>
+      expect(send).toHaveBeenLastCalledWith({
+        pluginSubmission: {
+          pluginId: "submission-data-setter",
+          data: { intentId: "intent-1" },
+        },
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Explicit plugin submit" }),
+    );
+    await waitFor(() =>
+      expect(send).toHaveBeenLastCalledWith({
+        pluginSubmission: {
+          pluginId: "submission-data-setter",
+          data: { kind: "explicit" },
+        },
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear submission data" }),
+    );
+    fireEvent.keyDown(getPromptEditorElement(), { key: "Enter" });
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith(undefined));
   });
 
   it("passes sendAt and plugin data to the chosen action", async () => {

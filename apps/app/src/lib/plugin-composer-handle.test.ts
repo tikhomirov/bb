@@ -164,6 +164,7 @@ function makeHandle(target: ComposerSource, pluginId = "demo") {
     composerHandleController(pluginId, target, {
       setTextEffect: () => {},
       setInputLock: () => {},
+      setSubmissionData: () => {},
       onSubmitted: () => () => {},
     }),
   );
@@ -244,6 +245,52 @@ describe("composer handle", () => {
         { at: "end" },
       ),
     ).toThrow('Mention "Note" has an empty id.');
+  });
+
+  it("routes popup and editor bridge calls by mounted instance key, not shared draft key", () => {
+    const openA = vi.fn(() => true);
+    const openB = vi.fn(() => true);
+    const makeBridge = (
+      openPopup: ComposerEditorBridge["openPopup"],
+    ): ComposerEditorBridge => ({
+      openPopup,
+      closePopup: () => false,
+      isPopupOpen: () => false,
+      host: {
+        scope: {
+          kind: "new-thread",
+          projectId: "proj_shared",
+        },
+        textEffectKey: KEY,
+        instanceKey: "shared-instance-a",
+        getCurrent: () => emptyDraft,
+        subscribeDraft: () => () => {},
+        setDraft: () => {},
+        focus: () => {},
+      },
+      pluginCustomizable: true,
+      state: READY,
+      insertAtCursor: () => true,
+      submit: async () => {},
+    });
+    const bridgeA = makeBridge(openA);
+    const bridgeB = makeBridge(openB);
+    publishComposerEditorBridge("shared-instance-a", bridgeA);
+    publishComposerEditorBridge("shared-instance-b", bridgeB);
+    try {
+      const { target } = makeTarget(emptyDraft, {
+        textEffectKey: KEY,
+        instanceKey: "shared-instance-a",
+      });
+      const { handle } = makeHandle(target);
+      expect(handle.experimental_instanceId).toBe("shared-instance-a");
+      expect(handle.experimental_openPopup("aks-panel")).toBe(true);
+      expect(openA).toHaveBeenCalledWith("demo", "aks-panel");
+      expect(openB).not.toHaveBeenCalled();
+    } finally {
+      clearComposerEditorBridge("shared-instance-a", bridgeA);
+      clearComposerEditorBridge("shared-instance-b", bridgeB);
+    }
   });
 
   it("appends a cursor insert while the mounted editor is still initializing", () => {
@@ -404,6 +451,7 @@ describe("composer handle", () => {
         {
           setTextEffect: () => {},
           setInputLock: () => {},
+          setSubmissionData: () => {},
           onSubmitted: (listener) =>
             subscribeComposerSubmitted(scope, listener),
         },
@@ -416,15 +464,22 @@ describe("composer handle", () => {
 
     notifyComposerSubmitted(first);
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenLastCalledWith({});
+    const event = {
+      pluginSubmission: { pluginId: "demo", data: { intentId: "intent-a" } },
+    };
+    notifyComposerSubmitted(first, event);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith(event);
     binding.update(controllerFor(second));
     notifyComposerSubmitted(first);
-    expect(listener).toHaveBeenCalledTimes(1);
-    notifyComposerSubmitted(second);
     expect(listener).toHaveBeenCalledTimes(2);
+    notifyComposerSubmitted(second);
+    expect(listener).toHaveBeenCalledTimes(3);
 
     unsubscribe();
     notifyComposerSubmitted(second);
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 
   it("keeps one handle object while reading the latest target", () => {
@@ -437,6 +492,7 @@ describe("composer handle", () => {
       composerHandleController("demo", second.target, {
         setTextEffect: () => {},
         setInputLock: () => {},
+        setSubmissionData: () => {},
         onSubmitted: () => () => {},
       }),
     );

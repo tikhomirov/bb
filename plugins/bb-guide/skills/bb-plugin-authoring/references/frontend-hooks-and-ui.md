@@ -125,12 +125,21 @@ Hooks:
     when the shortcut could not run; it rejects when the send fails, after bb
     shows its usual error toast. The queued-message and sent-message editors
     reject.
+  - `experimental_setSubmissionData(data)` attaches opaque JSON to ordinary
+    submissions from that composer (Enter, send button, modifier+Enter and
+    voice) while set; `null` clears it and unmounting or changing scope
+    releases it. Explicit `experimental_data` on `submit` overrides it for
+    that call; when several plugins set data on one composer, the most
+    recently set data is sent. `experimental_instanceId` is distinct for each
+    mounted composer instance, including two composers sharing one draft
+    `key`; use it for per-composer intents and state.
   - `setSelection({ projectId?, environment?, providerId?, model?,
     reasoningLevel?, serviceTier?, permissionMode? })` sets the pickers as if
     picked by hand and resolves with the settled selection; omitted fields keep
     their current values. It rejects in a
     queued-message editor. `onSubmitted(listener)` observes successful local
-    submissions.
+    submissions and passes the `pluginSubmission` envelope that traveled with
+    them, when there was one.
   - Lifetime: a handle writes to its own composer's draft. Thread and
     new-thread drafts persist, so writes after the composer leaves the screen
     still land there. Once a queued-message or sent-message editor closes,

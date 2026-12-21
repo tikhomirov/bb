@@ -1284,6 +1284,22 @@ describe("PluginNewThreadComposer seeding", () => {
     ]);
   });
 
+  it("gives simultaneous new-thread composers distinct instance keys for one shared draft", async () => {
+    render(
+      <>
+        {composerElement(STORED_REQUEST, () => undefined, "shared-draft")}
+        {composerElement(STORED_REQUEST, () => undefined, "shared-draft")}
+      </>,
+    );
+    await waitFor(() => {
+      const hosts = mocks.promptBoxProps
+        .map((props) => props.pluginComposerHost)
+        .filter((host): host is NonNullable<typeof host> => Boolean(host));
+      expect(new Set(hosts.map((host) => host.instanceKey)).size).toBe(2);
+      expect(new Set(hosts.map((host) => host.textEffectKey)).size).toBe(1);
+    });
+  });
+
   it("binds plugin draft actions to the hosted composer instance", async () => {
     renderComposer(STORED_REQUEST, () => undefined, "host-binding");
 

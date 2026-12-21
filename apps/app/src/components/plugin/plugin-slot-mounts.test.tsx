@@ -75,6 +75,7 @@ import {
 } from "@/lib/plugin-sdk-hooks";
 import { subscribeComposerFocusRequests } from "@/lib/composer-focus-requests";
 import { getComposerTextEffects } from "@/lib/composer-text-effects";
+import { getComposerSubmissionData } from "@/lib/composer-submission-data";
 import {
   getPromptDraftAccessor,
   usePromptDraftStorage,
@@ -1101,6 +1102,104 @@ describe("useComposer", () => {
     expect(
       screen.getByTestId("root-project-state-scope-project").textContent,
     ).toBe("null");
+  });
+
+  it("isolates per-composer submission data and exposes a unique mounted instance id", () => {
+    const captured = new Map<string, PluginComposerApi>();
+    registerComposerProbe("instance", (composer) => {
+      captured.set(composer.experimental_instanceId, composer);
+    });
+    const emptyDraft = { text: "", mentions: [], attachments: [] };
+    const makeHost = (instanceKey: string): PluginComposerHost =>
+      ({
+        scope: { kind: "new-thread", projectId: "proj_shared_intent" },
+        textEffectKey: "shared-new-thread-draft",
+        instanceKey,
+        getCurrent: () => emptyDraft,
+        subscribeDraft: () => () => {},
+        setDraft: () => {},
+        focus: () => {},
+      }) as unknown as PluginComposerHost;
+    const view = render(
+      <MemoryRouter>
+        <PluginContext.Provider value="demo">
+          <PluginComposerHostProvider value={makeHost("shared#one")}>
+            <ComposerCustomizationMount />
+          </PluginComposerHostProvider>
+          <PluginComposerHostProvider value={makeHost("shared#two")}>
+            <ComposerCustomizationMount />
+          </PluginComposerHostProvider>
+        </PluginContext.Provider>
+      </MemoryRouter>,
+    );
+    expect([...captured.keys()]).toEqual(["shared#one", "shared#two"]);
+    const [first, second] = [...captured.values()];
+    act(() => {
+      first!.experimental_setSubmissionData({ intentId: "intent-a" });
+      second!.experimental_setSubmissionData({ intentId: "intent-b" });
+    });
+    expect(getComposerSubmissionData("shared#one")).toEqual({
+      pluginId: "demo",
+      data: { intentId: "intent-a" },
+    });
+    expect(getComposerSubmissionData("shared#two")).toEqual({
+      pluginId: "demo",
+      data: { intentId: "intent-b" },
+    });
+    view.unmount();
+    expect(getComposerSubmissionData("shared#one")).toBeUndefined();
+    expect(getComposerSubmissionData("shared#two")).toBeUndefined();
+  });
+
+  it("attaches scoped and uncaptured plugin submission data to the composer", () => {
+    const captured: Array<
+      Pick<PluginComposerApi, "experimental_setSubmissionData">
+    > = [];
+    registerComposerProbe("submission-data", (composer) => {
+      const previous = captured.at(-1);
+      if (
+        previous?.experimental_setSubmissionData !==
+        composer.experimental_setSubmissionData
+      ) {
+        captured.push({
+          experimental_setSubmissionData:
+            composer.experimental_setSubmissionData,
+        });
+      }
+    });
+    const view = render(
+      <MemoryRouter initialEntries={["/threads/thr_submission_data"]}>
+        <ComposerCustomizationMount />
+        <ThreadDraftViewer threadId="thr_submission_data" />
+      </MemoryRouter>,
+    );
+    const storageKey = screen.getByTestId("draft-key").textContent ?? "";
+    expect(getComposerSubmissionData(storageKey)).toBeUndefined();
+    act(() => {
+      captured.at(-1)?.experimental_setSubmissionData({ intentId: "one" });
+    });
+    expect(getComposerSubmissionData(storageKey)).toEqual({
+      pluginId: "demo",
+      data: { intentId: "one" },
+    });
+    act(() => {
+      captured.at(-1)?.experimental_setSubmissionData(null);
+    });
+    expect(getComposerSubmissionData(storageKey)).toBeUndefined();
+
+    act(() => {
+      captured.at(-1)?.experimental_setSubmissionData({ intentId: "two" });
+    });
+    expect(getComposerSubmissionData(storageKey)).toEqual({
+      pluginId: "demo",
+      data: { intentId: "two" },
+    });
+    view.unmount();
+    expect(getComposerSubmissionData(storageKey)).toBeUndefined();
+    act(() => {
+      captured.at(-1)?.experimental_setSubmissionData({ intentId: "late" });
+    });
+    expect(getComposerSubmissionData(storageKey)).toBeUndefined();
   });
 
   it("scopes text effects to the composer and clears them on unmount", () => {

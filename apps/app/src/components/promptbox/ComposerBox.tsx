@@ -118,6 +118,7 @@ import {
   createDraftObserverRunner,
 } from "./composer-decorations";
 import type { ComposerTextEffectSource } from "@/lib/composer-text-effects";
+import { getComposerSubmissionData } from "@/lib/composer-submission-data";
 import { useComposerReplacement } from "./composer-provider";
 import { QueuedEditorTypeaheadLayoutContext } from "./queued-editor-typeahead-layout";
 import { ComposerSearchProvider } from "./composer-search";
@@ -218,9 +219,24 @@ const ignoreReportedSubmitError = () => {};
 
 const ENTER_SHORTCUT = { label: "Enter", ariaKeyshortcuts: "Enter" };
 
+function withPluginSubmission(
+  extras: ComposerSubmitExtras | undefined,
+  getPluginSubmission: () =>
+    | ComposerSubmitExtras["pluginSubmission"]
+    | undefined,
+): ComposerSubmitExtras | undefined {
+  if (extras?.pluginSubmission !== undefined) return extras;
+  const pluginSubmission = getPluginSubmission();
+  if (pluginSubmission === undefined) return extras;
+  return { ...extras, pluginSubmission };
+}
+
 function composerSubmission(
   submission: PromptBoxSubmissionConfig | undefined,
   onSubmit: ComposerBoxProps["onSubmit"],
+  getPluginSubmission: () =>
+    | ComposerSubmitExtras["pluginSubmission"]
+    | undefined,
 ): ExperimentalComposerSubmission {
   const {
     onModifierSubmit,
@@ -237,7 +253,9 @@ function composerSubmission(
   const draft = {
     kind: queuesDraft || swapSubmitActions ? "queue" : "send",
     requiresInput: true,
-    run: runReported(() => onSubmit()),
+    run: runReported(() =>
+      onSubmit(withPluginSubmission(undefined, getPluginSubmission)),
+    ),
   } as const;
   const steer =
     onModifierSubmit === undefined
@@ -245,7 +263,11 @@ function composerSubmission(
       : ({
           kind: "steer",
           requiresInput: false,
-          run: runReported(() => onModifierSubmit()),
+          run: runReported(() =>
+            onModifierSubmit(
+              withPluginSubmission(undefined, getPluginSubmission),
+            ),
+          ),
         } as const);
   const [enter, modifier] =
     swapSubmitActions && steer !== null ? [steer, draft] : [draft, steer];
@@ -450,6 +472,9 @@ function useComposerRendererHostApi({
 } {
   const host = usePluginComposerHost();
   const syntheticKey = useId();
+  const key = host?.textEffectKey ?? `composer-box:${syntheticKey}`;
+  const submissionKey = host?.instanceKey ?? key;
+  const bridgeKey = submissionKey;
   const [layout, setLayout] = useState<ComposerView["layout"]>("expanded");
   const handleLayoutChange = useCallback(
     (next: ComposerView["layout"]) => {
@@ -488,7 +513,12 @@ function useComposerRendererHostApi({
     }
     previousAttachmentPathsRef.current = paths;
   }, [draftAttachments]);
-  const inputSubmission = composerSubmission(submission, onSubmit);
+  const getPluginSubmission = () => getComposerSubmissionData(submissionKey);
+  const inputSubmission = composerSubmission(
+    submission,
+    onSubmit,
+    getPluginSubmission,
+  );
   const hostState = useStableComposerHostState(
     composerHostState({
       submission: inputSubmission,
@@ -522,22 +552,21 @@ function useComposerRendererHostApi({
             "This composer can't submit right now.",
         );
       }
-      await run(extras);
+      await run(withPluginSubmission(extras, getPluginSubmission));
     };
   const boxHost = useMemo<PluginComposerHost>(
     () => ({
       ...(host ?? {
         scope: DEFAULT_COMPOSER_SCOPE,
-        textEffectKey: `composer-box:${syntheticKey}`,
+        textEffectKey: key,
         focus: () => {},
       }),
       getCurrent: draftStore.getCurrent,
       subscribeDraft: draftStore.subscribeDraft,
       setDraft: draftStore.setDraft,
     }),
-    [draftStore, host, syntheticKey],
+    [draftStore, host, key],
   );
-  const key = boxHost.textEffectKey;
   const inputLocked = useComposerInputLock(key);
   const focusComposerShortcut = useAppCommandShortcut("composer.focus");
   const dispatchAppCommandKey = useAppCommandKeyDispatch();
@@ -581,15 +610,15 @@ function useComposerRendererHostApi({
         submit: (submission: ComposerEditorSubmission) =>
           submitForPluginRef.current(hostState)(submission),
       };
-      publishComposerEditorBridge(key, bridge);
-      return () => clearComposerEditorBridge(key, bridge);
+      publishComposerEditorBridge(bridgeKey, bridge);
+      return () => clearComposerEditorBridge(bridgeKey, bridge);
     },
     [
+      bridgeKey,
       boxHost,
       handleLayoutChange,
       host,
       hostState,
-      key,
       layout,
       pluginCustomizable,
     ],
@@ -683,7 +712,7 @@ function useComposerRendererHostApi({
     [promptBoxRef],
   );
   const rootHost: ComposerRootHost = {
-    key,
+    key: bridgeKey,
     registerEditor,
     attachEditor,
     onFocusCommand,

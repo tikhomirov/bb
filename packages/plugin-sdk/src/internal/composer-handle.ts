@@ -17,6 +17,7 @@ import type {
   ComposerInsertPart,
   ComposerMention,
   ComposerSelection,
+  ComposerSubmissionEvent,
   ComposerSubmitOptions,
   JsonValue,
   PluginComposerApi,
@@ -49,6 +50,7 @@ export interface ComposerEditorSubmission extends ComposerSubmitExtras {
 
 export interface ComposerHandleTarget {
   key: string;
+  instanceId?: string;
   scope: PluginComposerScope;
   getDraft(): ComposerDraftSnapshot;
   getAttachmentCount(): number;
@@ -76,7 +78,8 @@ export interface ComposerHandleController {
   mentionText(mention: ComposerMention): string;
   setTextEffect(effect: PluginComposerTextEffect | null): void;
   setInputLock(locked: boolean): void;
-  onSubmitted(listener: () => void): () => void;
+  setSubmissionData(data: JsonValue | null): void;
+  onSubmitted(listener: (event: ComposerSubmissionEvent) => void): () => void;
 }
 
 export interface ComposerHandleBinding {
@@ -301,7 +304,9 @@ export function createComposerHandleBinding(
     }
     return hostSetSelection(selection);
   };
-  const submittedListeners = new Set<() => void>();
+  const submittedListeners = new Set<
+    (event: ComposerSubmissionEvent) => void
+  >();
   let submittedSubscription: {
     scope: string;
     unsubscribe: () => void;
@@ -316,10 +321,10 @@ export function createComposerHandleBinding(
         ? null
         : {
             scope,
-            unsubscribe: controller.onSubmitted(() => {
+            unsubscribe: controller.onSubmitted((event) => {
               for (const listener of [...submittedListeners]) {
                 try {
-                  listener();
+                  listener(event);
                 } catch (error) {
                   console.error("Composer submission listener failed", error);
                 }
@@ -327,8 +332,8 @@ export function createComposerHandleBinding(
             }),
           };
   };
-  const onSubmitted = (listener: () => void) => {
-    const entry = () => listener();
+  const onSubmitted = (listener: (event: ComposerSubmissionEvent) => void) => {
+    const entry = (event: ComposerSubmissionEvent) => listener(event);
     submittedListeners.add(entry);
     syncSubmittedSubscription();
     return () => {
@@ -345,6 +350,9 @@ export function createComposerHandleBinding(
     },
     get key() {
       return target().key;
+    },
+    get experimental_instanceId() {
+      return target().instanceId ?? target().key;
     },
     get layout() {
       return editorState().layout;
@@ -420,6 +428,9 @@ export function createComposerHandleBinding(
     experimental_onSubmitted: (listener) => {
       warnDeprecatedComposerMember("experimental_onSubmitted", "onSubmitted");
       return onSubmitted(listener);
+    },
+    experimental_setSubmissionData: (data) => {
+      controller.setSubmissionData(data);
     },
     experimental_submit: (options) => {
       warnDeprecatedComposerMember("experimental_submit", "submit");

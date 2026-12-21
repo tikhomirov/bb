@@ -3,6 +3,7 @@ import type {
   ComposerDraftReplacement,
   ComposerDraftSnapshot,
   ComposerSelection,
+  ComposerSubmissionEvent,
   PluginComposerApi,
 } from "@get-bb/plugin-sdk";
 import {
@@ -38,6 +39,7 @@ export type ComposerSource = Pick<
   PluginComposerHost,
   | "scope"
   | "textEffectKey"
+  | "instanceKey"
   | "getCurrent"
   | "setDraft"
   | "isAvailable"
@@ -49,7 +51,7 @@ export type ComposerSource = Pick<
 
 type ComposerLifecycle = Pick<
   ComposerHandleController,
-  "setTextEffect" | "setInputLock" | "onSubmitted"
+  "setTextEffect" | "setInputLock" | "setSubmissionData" | "onSubmitted"
 >;
 
 const composerSelectionSchema = z.object({
@@ -152,14 +154,16 @@ function composerHandleTarget(source: ComposerSource): ComposerHandleTarget {
   const draftTarget = composerDraftTarget(source);
   const hostSetSelection = source.setSelection;
   const key = source.textEffectKey;
+  const instanceId = source.instanceKey ?? key;
   return {
     ...draftTarget,
     key,
+    instanceId,
     scope: source.scope,
     openPopup: (pluginId, id) =>
-      getComposerEditorBridge(key)?.openPopup(pluginId, id) ?? false,
+      getComposerEditorBridge(instanceId)?.openPopup(pluginId, id) ?? false,
     closePopup: (pluginId) =>
-      getComposerEditorBridge(key)?.closePopup(pluginId) ?? false,
+      getComposerEditorBridge(instanceId)?.closePopup(pluginId) ?? false,
     getAttachmentCount: () => source.getCurrent().attachments.length,
     getSelection: () => source.getSelection?.() ?? null,
     addQuote: (text) => {
@@ -168,13 +172,13 @@ function composerHandleTarget(source: ComposerSource): ComposerHandleTarget {
       if (next !== current) source.setDraft(next);
     },
     getEditorState: () =>
-      getComposerEditorBridge(key)?.state ?? OFF_SCREEN_EDITOR_STATE,
+      getComposerEditorBridge(instanceId)?.state ?? OFF_SCREEN_EDITOR_STATE,
     editorSubmit: (submission) =>
-      getComposerEditorBridge(key)?.submit(submission) ?? null,
+      getComposerEditorBridge(instanceId)?.submit(submission) ?? null,
     subscribeEditorState: (listener) =>
-      subscribeComposerEditorBridge(key, listener),
+      subscribeComposerEditorBridge(instanceId, listener),
     insertAtCursor: (value, block) => {
-      const bridge = getComposerEditorBridge(key);
+      const bridge = getComposerEditorBridge(instanceId);
       if (bridge === null) return false;
       const inserted = bridge.insertAtCursor(value, block);
       if (!inserted)
@@ -219,7 +223,9 @@ export function detachedComposerController(
   return composerHandleController(pluginId, host, {
     setTextEffect: () => warnNoLifecycle("setTextEffect"),
     setInputLock: () => warnNoLifecycle("setInputLock"),
-    onSubmitted: (listener) => subscribeComposerSubmitted(scope, listener),
+    setSubmissionData: () => warnNoLifecycle("setSubmissionData"),
+    onSubmitted: (listener: (event: ComposerSubmissionEvent) => void) =>
+      subscribeComposerSubmitted(scope, listener),
   });
 }
 
