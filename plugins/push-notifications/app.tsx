@@ -2,13 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   useBbNavigate,
   useBbContext,
-  useRpc,
   useSettings,
 } from "@get-bb/plugin-sdk/app";
-import {
-  notifications,
-  type pushNotificationsRpcContract,
-} from "./contract.js";
+import { notifications } from "./contract.js";
 import {
   clientChannel,
   createClientDelivery,
@@ -18,12 +14,17 @@ import {
 } from "./client.js";
 import { notificationsThreadAction } from "./notificationsAction.js";
 
+import {
+  appOverlay,
+  settingsSection,
+  threadAction,
+} from "@get-bb/plugin-sdk/next/app";
 import { definePlugin } from "@get-bb/plugin-sdk/next";
 import { createContextHook } from "@get-bb/plugin-sdk/next/react";
 function NotificationDelivery() {
   const events = useEntry();
   const navigate = useBbNavigate();
-  const rpc = useRpc<typeof pushNotificationsRpcContract>();
+  const { delivery: client } = events;
   const { values } = useSettings();
   const { threadId } = useBbContext();
   const currentThreadId = useRef(threadId);
@@ -50,9 +51,9 @@ function NotificationDelivery() {
         if (channel !== "mobile" && notificationPermission() !== "granted") {
           return;
         }
-        void rpc.call("presence.touch", { channel }).catch(() => undefined);
+        void client.touch({ channel }).catch(() => undefined);
       }),
-    [rpc],
+    [client],
   );
   useEffect(
     () =>
@@ -74,11 +75,11 @@ function NotificationDelivery() {
             ) {
               return;
             }
-            return rpc.call("notifications.received", { id: payload.id });
+            return client.acknowledge({ id: payload.id });
           })
           .catch(() => undefined);
       }),
-    [events, values, rpc],
+    [events, values, client],
   );
   useEffect(
     () =>
@@ -91,7 +92,7 @@ function NotificationDelivery() {
 }
 
 function NotificationSettings() {
-  const rpc = useRpc<typeof pushNotificationsRpcContract>();
+  const { delivery: client } = useEntry();
   const { values } = useSettings();
   const channel = clientChannel();
   const [permission, setPermission] = useState(notificationPermission);
@@ -134,7 +135,7 @@ function NotificationSettings() {
     setBusy(true);
     setMessage(null);
     try {
-      await rpc.call("notifications.test", { channel });
+      await client.test({ channel });
       setMessage(
         `Test sent to connected ${channel} clients with notification permission.`,
       );
@@ -196,17 +197,17 @@ function NotificationSettings() {
 
 const entry = definePlugin({
   runtime: "app",
-  inject: ["legacy", notifications],
-  apply({ legacy: app }) {
-    app.slots.experimental_appOverlay({
+  inject: ["slots", notifications],
+  apply({ slots }) {
+    slots.register(appOverlay, {
       id: "delivery",
       component: NotificationDelivery,
     });
-    app.slots.settingsSection({
+    slots.register(settingsSection, {
       id: "device",
       component: NotificationSettings,
     });
-    app.slots.experimental_threadAction(notificationsThreadAction);
+    slots.register(threadAction, notificationsThreadAction);
   },
 });
 const useEntry = createContextHook<typeof entry>();

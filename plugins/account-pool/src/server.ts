@@ -1,4 +1,4 @@
-import { definePlugin, type Providers } from "@get-bb/plugin-sdk/next";
+import { definePlugin, type Context } from "@get-bb/plugin-sdk/next";
 import {
   retryAvailabilityContract,
   retryAvailabilityMethod,
@@ -13,7 +13,6 @@ import {
 } from "./upstream-transport.js";
 import path from "node:path";
 import { z } from "zod";
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { registerPoolCli } from "./cli.js";
 import {
   accountPoolConfigSchema,
@@ -105,17 +104,20 @@ export function helloResponse(): Response {
   return new Response(null, { status: 200 });
 }
 
+const inject = [
+  "http",
+  "server",
+  "provider/environment",
+  "provider/environmentHealth",
+  "legacy",
+] as const;
+
 export function createAccountPoolPlugin(
   options: AccountPoolPluginOptions = {},
 ) {
-  return definePlugin({
-    inject: ["providers", "legacy"],
-    apply: (ctx) => accountPoolPlugin(ctx.legacy, ctx.providers),
-  });
-  async function accountPoolPlugin(
-    bb: BbPluginApi,
-    directory: Providers,
-  ): Promise<void> {
+  return definePlugin({ inject, apply: accountPoolPlugin });
+  async function accountPoolPlugin(ctx: Context<typeof inject>): Promise<void> {
+    const { legacy: bb, pluginId } = ctx;
     const storedConfig = z
       .record(z.string(), z.unknown())
       .parse((await bb.storage.kv.get("config")) ?? {});
@@ -146,13 +148,7 @@ export function createAccountPoolPlugin(
       "accounts",
     );
     await moveAccountSecretFiles(
-      path.join(
-        bb.server.experimental_dataDir,
-        "plugins",
-        bb.pluginId,
-        "secrets",
-        "accounts",
-      ),
+      path.join(ctx.server.dataDir, "plugins", pluginId, "secrets", "accounts"),
       secretDir,
     );
     const accounts = new AccountStore(bb.storage.kv, secretDir);
@@ -329,7 +325,7 @@ export function createAccountPoolPlugin(
         [pluginRouteMethod]: createPluginRouteHandler({
           canServe,
           baseUrl: (provider) =>
-            `${bb.server.loopbackBaseUrl}${HUB_BASE_PATH}${PLUGIN_ROUTE_PATH[provider]}`,
+            `${ctx.server.loopbackBaseUrl}${HUB_BASE_PATH}${PLUGIN_ROUTE_PATH[provider]}`,
           tokenFor: (principal) => hubTokens.forHost(principal),
         }),
       },
@@ -407,7 +403,8 @@ export function createAccountPoolPlugin(
                 : "Credentials are proxied to the parent bb server's Account Pooler.",
           }
         : null;
-    directory.byId("claude-code").contributeEnv(
+    ctx.on(
+      "provider/environment",
       contributeFor("claude", async (token) => [
         {
           name: "ANTHROPIC_BASE_URL",
@@ -456,11 +453,13 @@ export function createAccountPoolPlugin(
         },
         ...(await subscriptionCacheEntries()),
       ]),
+      { providerId: "claude-code" },
     );
-    directory
-      .byId("claude-code")
-      .contributeEnvHealth(() => proxiedHealth("claude"));
-    directory.byId("codex").contributeEnv(
+    ctx.on("provider/environmentHealth", () => proxiedHealth("claude"), {
+      providerId: "claude-code",
+    });
+    ctx.on(
+      "provider/environment",
       contributeFor("codex", async (token) => [
         {
           name: "CODEX_OPENAI_BASE_URL",
@@ -474,13 +473,16 @@ export function createAccountPoolPlugin(
           reason: "Account Pooler hub token for this machine",
         },
       ]),
+      { providerId: "codex" },
     );
-    directory.byId("codex").contributeEnvHealth(() => proxiedHealth("codex"));
+    ctx.on("provider/environmentHealth", () => proxiedHealth("codex"), {
+      providerId: "codex",
+    });
     bb.onDispose(async () => {
       codexLogin.dispose();
       let timer: ReturnType<typeof setTimeout> | null = null;
       try {
-        const inspection = inspectDisableState(bb, operations);
+        const inspection = inspectDisableState(ctx, operations);
         const timeout = new Promise<typeof DISPOSE_INSPECTION_TIMEOUT>(
           (resolve) => {
             timer = setTimeout(
@@ -505,7 +507,7 @@ export function createAccountPoolPlugin(
       }
     });
     for (const route of ["/v1/messages", "/v1/messages/count_tokens"]) {
-      bb.http.route(
+      ctx.http.route(
         "POST",
         route,
         (context) => hub.handle(context.req.raw, "claude", route),
@@ -518,26 +520,26 @@ export function createAccountPoolPlugin(
       "/v1/images/edits",
       "/v1/alpha/search",
     ]) {
-      bb.http.route(
+      ctx.http.route(
         "POST",
         route,
         (context) => hub.handle(context.req.raw, "codex", route),
         { auth: "none" },
       );
     }
-    bb.http.route(
+    ctx.http.route(
       "GET",
       CLAUDE_MODELS_ROUTE,
       (context) => hub.handle(context.req.raw, "claude", CLAUDE_MODELS_ROUTE),
       { auth: "none" },
     );
-    bb.http.route(
+    ctx.http.route(
       "GET",
       "/v1/models",
       (context) => hub.handle(context.req.raw, "codex", "/v1/models"),
       { auth: "none" },
     );
-    bb.http.route(
+    ctx.http.route(
       "GET",
       AVAILABILITY_PATH,
       async (context) => {
@@ -553,7 +555,7 @@ export function createAccountPoolPlugin(
       },
       { auth: "none" },
     );
-    bb.http.route(
+    ctx.http.route(
       "GET",
       "/retry-availability",
       async (context) => {
@@ -571,7 +573,7 @@ export function createAccountPoolPlugin(
       },
       { auth: "none" },
     );
-    bb.http.route("HEAD", "/api/hello", () => helloResponse(), {
+    ctx.http.route("HEAD", "/api/hello", () => helloResponse(), {
       auth: "none",
     });
     bb.background.service("hub", {
@@ -581,12 +583,12 @@ export function createAccountPoolPlugin(
 }
 
 async function inspectDisableState(
-  bb: BbPluginApi,
+  { legacy: bb, pluginId }: Context<["legacy"]>,
   operations: PoolOperations,
 ): Promise<string | null> {
   const installed = await bb.sdk.plugins.list();
   const disabled =
-    installed.plugins.find((plugin) => plugin.id === bb.pluginId)?.enabled ===
+    installed.plugins.find((plugin) => plugin.id === pluginId)?.enabled ===
     false;
   if (!disabled) return null;
   const warnings = await operations.routedThreadsWithoutLocalLogin();

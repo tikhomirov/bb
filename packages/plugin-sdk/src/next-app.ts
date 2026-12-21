@@ -58,10 +58,11 @@ export function defineAppPlugin<const I extends Imports = {}>(options: {
   readonly inject: Readonly<Record<string, string>>;
   readonly contextType?: AppContext<I>;
 } {
-  const { inject, services: contracts } = declarations(options.inject);
+  const { inject, services: contracts } = declarations(options.inject, "app");
   return Object.freeze({
     inject,
     __bbPluginApp: true as const,
+    direct: true,
     apiVersion: "context-preview.1",
     setup(
       app: PluginAppBuilder,
@@ -95,7 +96,10 @@ export function defineAppPlugin<const I extends Imports = {}>(options: {
             },
             register(target: unknown, registration: object) {
               check();
-              Reflect.apply(slots.register, slots, [target, registration]);
+              return Reflect.apply(slots.register, slots, [
+                target,
+                registration,
+              ]);
             },
           },
         };

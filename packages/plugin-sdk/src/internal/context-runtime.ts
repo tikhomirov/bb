@@ -1,3 +1,8 @@
+import {
+  isDecision,
+  listenDecision,
+  type DecisionOwner,
+} from "../decision-events.js";
 import type { BbPluginApi, PluginThreadEventName } from "@get-bb/plugin-sdk";
 import { pluginEvents, type Subscribe } from "../plugin-events.js";
 import { createRemote, serverTransport } from "../remote.js";
@@ -9,13 +14,14 @@ type Products = NonNullable<
 import {
   scoped,
   streamTag,
+  resolveOwners,
   projectService,
   wireName,
   wireInput,
   type ServiceDefinition,
 } from "../service.js";
 import { createWatch, type Watch } from "./stream-owner.js";
-import { readTags } from "./read-tags.js";
+import { checkGroup, readTags } from "./read-tags.js";
 
 import { eventChannel } from "./channels.js";
 type EventKey<K> = K extends `experimental_${infer Name}` ? Name : K;
@@ -40,6 +46,7 @@ const events: { [K in PluginThreadEventName as EventKey<K>]: K } = {
   "turn.failed": "turn.failed",
   "message.cancelled": "message.cancelled",
 };
+const installEvent = "plugin.install";
 const routes = {
   "thread.changed": ["@bb/threads", "onChange"],
   "environment.changed": ["@bb/environments", "onChange"],
@@ -62,10 +69,16 @@ export function createContextRuntime(
   signal: AbortSignal,
   products: Products,
   inject: Readonly<Record<string, string>>,
+  owner: DecisionOwner,
   listen?: Subscribe,
 ) {
+  for (const [alias, grant] of Object.entries(inject)) {
+    if (alias.includes("/") && (!isDecision(alias) || grant !== "@bb/" + alias))
+      throw Error("Invalid event grant: " + alias);
+  }
   const published = new Map<string, ServiceDefinition>();
   const handlers = new Map<string, Set<Listener>>();
+  const watch = createWatch(bb.rpc, signal);
   const consumers = new Map<string, Set<Listener>>();
   function owned(service: ServiceDefinition, method: string) {
     signal.throwIfAborted();
@@ -107,23 +120,31 @@ export function createContextRuntime(
   return {
     bindPlugin(
       services: Namespaces,
-      provides: Namespaces,
+      declared: Namespaces,
       remotes?: Namespaces,
     ): {
+      provides: Namespaces;
       hooks: ReturnType<typeof pluginEvents>;
       remote: Readonly<ReturnType<typeof createRemote>>;
       clients: Clients<Namespaces>;
     } {
+      const provides = resolveOwners(declared, bb.pluginId);
       for (const bindings of [services, provides]) {
         for (const [alias, service] of Object.entries(bindings)) {
           for (const event of Object.keys(service.options.events ?? {})) {
             const name = alias + "." + event;
-            if (Object.hasOwn(events, name) || Object.hasOwn(routes, name))
+            if (
+              name === installEvent ||
+              isDecision(alias + "/" + event) ||
+              Object.hasOwn(events, name) ||
+              Object.hasOwn(routes, name)
+            )
               throw Error("Reserved Context event: " + alias + "/" + event);
           }
         }
       }
       return {
+        provides,
         hooks: pluginEvents(
           signal,
           services,
@@ -140,7 +161,12 @@ export function createContextRuntime(
             );
           },
           (name, fn, options) => {
-            if (Object.hasOwn(routes, name)) return this.on(name, fn, options);
+            if (
+              name === installEvent ||
+              Object.hasOwn(routes, name) ||
+              isDecision(name.replace(".", "/"))
+            )
+              return this.on(name, fn, options);
             if (!Object.hasOwn(events, name))
               throw Error("Undeclared event: " + name);
             return this.on(events[name as keyof typeof events], fn, options);
@@ -187,6 +213,7 @@ export function createContextRuntime(
       >();
       for (const [name, member] of Object.entries(service.methods)) {
         if (member.kind !== "remote" || !member.live || !member.state) continue;
+        checkGroup(member);
         const value: unknown = Reflect.get(implementation, name);
         if (!value || typeof value !== "object")
           throw new TypeError("Expected state source: " + name);
@@ -235,11 +262,7 @@ export function createContextRuntime(
       start: Parameters<Watch>[2],
     ) {
       const member = owned(service, method);
-      createWatch(bb.rpc, signal)(
-        wireName(service.key, method, member),
-        member,
-        start,
-      );
+      watch(wireName(service.key, method, member), member, start);
     },
     invalidate(service: ServiceDefinition, method: string, input?: unknown) {
       const member = owned(service, method);
@@ -274,15 +297,32 @@ export function createContextRuntime(
         ]) as () => void;
       }
       const lifetime = scoped(signal, options);
+      const decision = event.replace(".", "/");
+      if (isDecision(decision)) {
+        if (!Object.values(inject).includes("@bb/" + decision))
+          throw Error("Missing event dependency: " + decision);
+        return listenDecision(
+          owner,
+          signal,
+          lifetime,
+          decision,
+          handler,
+          bb,
+          options,
+        );
+      }
       let active = true;
-      const name = event;
-      Reflect.apply(bb.events.on, bb.events, [
-        name,
-        (...args: unknown[]) => {
-          if (active && !lifetime.aborted)
-            return Reflect.apply(handler, undefined, args);
-        },
-      ]);
+      const listener = (...args: unknown[]) => {
+        if (active && !lifetime.aborted)
+          return Reflect.apply(handler, undefined, args);
+      };
+      if (event === installEvent) {
+        bb.onInstall(async () => {
+          await listener();
+        });
+      } else {
+        Reflect.apply(bb.events.on, bb.events, [event, listener]);
+      }
       return () => {
         active = false;
       };

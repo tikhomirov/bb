@@ -1,9 +1,10 @@
-import { definePlugin } from "@get-bb/plugin-sdk/next";
+import { definePlugin, type Context } from "@get-bb/plugin-sdk/next";
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { registerWorkflowCli } from "./cli.js";
 import { migrations } from "./data.js";
 import { toJsonValue } from "./json-value.js";
+import { followRetryDecisions } from "./retry-handoff.js";
 import { createWorkflowService } from "./service.js";
 import {
   DEFAULT_WORKFLOW_SETTINGS,
@@ -11,7 +12,7 @@ import {
 } from "./settings.js";
 import type { JsonValue } from "./types.js";
 import { prepareWorkflowSource } from "./workflow-input.js";
-import { workflowUiRpcContract } from "./ui-contract.js";
+import { workflows } from "./ui-contract.js";
 import { buildWorkflowRunView } from "./ui-view.js";
 
 const sourceInputFields = {
@@ -78,17 +79,20 @@ function errorResult(error: string): PluginAgentToolResult {
   return { content: [{ type: "text", text: error }], isError: true };
 }
 
-export default definePlugin({
-  inject: ["providers", "legacy"],
-  apply: ({ legacy: bb, providers }) => plugin(bb, providers),
-});
-async function plugin(
-  bb: import("@get-bb/plugin-sdk").BbPluginApi,
-  providers: import("@get-bb/plugin-sdk/next").Providers,
-) {
+const inject = [
+  "providers",
+  "storage",
+  "background",
+  "agent/configure",
+  "legacy",
+] as const;
+const provides = { workflows };
+export default definePlugin({ inject, provides, apply: plugin });
+async function plugin(ctx: Context<typeof inject, typeof provides>) {
+  const { legacy: bb, providers, pluginId } = ctx;
   const settings = registerWorkflowSettings(bb);
-  const db = bb.storage.database();
-  bb.storage.migrate(db, migrations);
+  const db = ctx.storage.database();
+  ctx.storage.migrate(db, migrations);
   let initialSettings = DEFAULT_WORKFLOW_SETTINGS;
   try {
     initialSettings = await settings.get();
@@ -97,7 +101,19 @@ async function plugin(
       `Workflow settings are invalid; defaults are active until the settings are corrected: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const service = createWorkflowService(bb, providers, db, initialSettings);
+  const service = createWorkflowService(
+    {
+      legacy: bb,
+      providers,
+      pluginId,
+      readDecision: followRetryDecisions(ctx),
+      refresh(threadId) {
+        if (!ctx.signal.aborted) publication.refresh("active", { threadId });
+      },
+    },
+    db,
+    initialSettings,
+  );
   settings.onChange(
     (next) => service.updateSettings(next),
     (error) =>
@@ -119,19 +135,23 @@ async function plugin(
     return run;
   }
 
-  bb.rpc.register(workflowUiRpcContract, {
-    workflowActiveRuns({ threadId }) {
-      return {
-        runs: service
-          .inspectActiveForThread(threadId)
-          .map(buildWorkflowRunView),
-      };
+  const publication = ctx.provide("workflows", {
+    active: {
+      async read({ threadId }) {
+        return {
+          runs: service
+            .inspectActiveForThread(threadId)
+            .map(buildWorkflowRunView),
+        };
+      },
     },
-    workflowRunView({ threadId, runId }) {
-      const run = workflowForThread(threadId, runId);
-      return { run: run === null ? null : buildWorkflowRunView(run) };
+    view: {
+      async read({ threadId, runId }) {
+        const run = workflowForThread(threadId, runId);
+        return { run: run === null ? null : buildWorkflowRunView(run) };
+      },
     },
-    async workflowStopRun({ threadId, runId }) {
+    async stop({ threadId, runId }) {
       const run = workflowForThread(threadId, runId);
       if (run === null) throw new Error(`Unknown workflow run ${runId}`);
       const stopped = await service.stop(run.id);
@@ -203,7 +223,7 @@ async function plugin(
     },
   });
 
-  bb.agents.configure((context) => {
+  ctx.on("agent/configure", (context) => {
     const worker = service.agentConfiguration(context.thread.id);
     if (worker !== null) {
       return {
@@ -222,7 +242,7 @@ async function plugin(
           : { instructions: worker.instructions }),
       };
     }
-    if (context.origin.pluginId === bb.pluginId) {
+    if (context.origin.pluginId === pluginId) {
       return {
         tools: ["bb_workflow_result"],
         skills: [],
@@ -238,7 +258,7 @@ async function plugin(
     };
   });
 
-  bb.events.on("experimental_thread.settled", async (event) => {
+  ctx.on("thread/settled", async (event) => {
     const threadId = event.thread.id;
     switch (event.outcome) {
       case "completed":
@@ -248,7 +268,7 @@ async function plugin(
         service.onThreadFailed(threadId, event.error);
         return;
       case "cancelled":
-        if (event.entry.originPluginId === bb.pluginId) {
+        if (event.entry.originPluginId === pluginId) {
           service.onWorkerMessageCancelled(threadId);
         }
         return;
@@ -263,9 +283,7 @@ async function plugin(
     }
   });
 
-  bb.background.service("workflow-worker", {
-    start(signal) {
-      return service.runWorker(signal);
-    },
-  });
+  ctx.background.service("workflow-worker", ({ signal }) =>
+    service.runWorker(signal),
+  );
 }
