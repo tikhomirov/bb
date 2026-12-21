@@ -795,6 +795,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "Absent when the cached model catalog lists the model without this level; preserve the agent setting.",
   "hostDaemonCommandSchema.options.promptMode":
     "thread runtime options carry a prompt mode only when the prompt entered one through the provider's declared composer action.",
+  "hostDaemonCommandSchema.requireInitialOpenCodePlan":
+    "The fork requests a confirmed initial OpenCode Plan only for threads that require this startup policy.",
   "hostDaemonCommandSchema.options.sessionOptions":
     "thread runtime options carry session option choices only while a user's choice differs from the value the provider last reported; absent means nothing to apply.",
 };
