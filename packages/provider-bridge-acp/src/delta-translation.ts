@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import { providerRawEventSchema, threadUsageCostSchema } from "@bb/domain";
+import {
+  PROVIDER_ITEM_ID_TOOL_ARG,
+  providerRawEventSchema,
+  threadUsageCostSchema,
+} from "@bb/domain";
 import type { ProviderRawEvent, ThreadUsageCost } from "@bb/domain";
 import {
   COMPACTION_PRESENTATION,
@@ -405,6 +409,26 @@ export function createAcpDeltaTranslator(
     unannouncedBridgeCalls.set(threadId, queue);
   }
 
+  function withProviderItemId(
+    toolCallId: string,
+    classified: AcpClassifiedToolCall,
+  ): AcpClassifiedToolCall {
+    if (classified.item.type !== "tool") return classified;
+    const baseArgs =
+      classified.item.args !== null &&
+      typeof classified.item.args === "object" &&
+      !Array.isArray(classified.item.args)
+        ? (classified.item.args as Record<string, unknown>)
+        : {};
+    return {
+      ...classified,
+      item: {
+        ...classified.item,
+        args: { ...baseArgs, [PROVIDER_ITEM_ID_TOOL_ARG]: toolCallId },
+      },
+    };
+  }
+
   function classifyCall(
     context: AcpDeltaTranslationContext | undefined,
     event: AcpToolCallUpdateEvent,
@@ -415,17 +439,20 @@ export function createAcpDeltaTranslator(
     if (binding === undefined) {
       const dialectShape = dialect.classifyToolCall?.(event);
       if (dialectShape !== undefined) {
-        return dialectShape;
+        return withProviderItemId(event.toolCallId, dialectShape);
       }
     }
     const ran =
       binding?.arguments === undefined
         ? event
         : { ...event, rawInput: binding.arguments };
-    return classifyAcpToolCall(ran, binding?.tool, {
-      ...pathOptions,
-      existedBefore: fileExistence.get(callKey(context, event.toolCallId)),
-    });
+    return withProviderItemId(
+      event.toolCallId,
+      classifyAcpToolCall(ran, binding?.tool, {
+        ...pathOptions,
+        existedBefore: fileExistence.get(callKey(context, event.toolCallId)),
+      }),
+    );
   }
 
   interface AcpFsWriteSnapshot {

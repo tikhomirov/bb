@@ -777,6 +777,13 @@
         "UPDATE_TRANSCRIPT_EXPECTATIONS"
       ]
     },
+    // Mutation testing (Stryker) behind the quality gate's mutation_score.
+    // Not cached: Stryker's own incremental mode (reports/stryker-incremental.json)
+    // already makes repeat runs fast, and the score must stay visible in the log.
+    "mutation": {
+      "dependsOn": ["topo"],
+      "cache": false
+    },
     "@bb/desktop#test": {
       "dependsOn": ["//#ensure-native-modules", "topo"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest*.ts"],

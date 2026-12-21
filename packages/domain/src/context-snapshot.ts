@@ -6,6 +6,11 @@ export const contextEntrySchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   tokens: tokenCountSchema,
+  chars: tokenCountSchema.optional(),
+  filePath: z.string().min(1).optional(),
+  server: z.string().min(1).optional(),
+  tool: z.string().min(1).optional(),
+  providerItemId: z.string().min(1).optional(),
 });
 export type ContextEntry = z.infer<typeof contextEntrySchema>;
 

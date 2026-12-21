@@ -458,6 +458,12 @@ function sendModelList(
   } = {},
 ): number {
   const { modelLines, cwd, selectedModel, ...launch } = args;
+  const envVars = {
+    HOME: workspaceDir,
+    XDG_CONFIG_HOME: workspaceDir,
+    XDG_DATA_HOME: workspaceDir,
+    ...launch.envVars,
+  };
   return sendRequest("model/list", {
     envVars: {},
     ...(selectedModel === undefined ? {} : { selectedModel }),
@@ -466,12 +472,12 @@ function sendModelList(
       ...(launch.dialectId ? { acpDialect: launch.dialectId } : {}),
       acpLaunchSpec: acpLaunchSpec(
         modelLines === undefined
-          ? launch
+          ? { ...launch, envVars }
           : {
               ...launch,
               modelListArgs: launch.modelListArgs ?? ["--list-models"],
               envVars: {
-                ...launch.envVars,
+                ...envVars,
                 FAKE_ACP_MODEL_LINES: modelLines,
               },
             },
@@ -942,8 +948,8 @@ describe("acp bridge", () => {
     },
   );
 
-  it("reads only the current model's reasoning when listing ACP-native models, without switching models", async () => {
-    const requestLog = join(workspaceDir, "list-without-probes.jsonl");
+  it("probes every ACP-native model's reasoning when listing models", async () => {
+    const requestLog = join(workspaceDir, "list-probes-all-models.jsonl");
     const modelListId = sendModelList({
       envVars: {
         FAKE_ACP_MODEL_CONFIG: "1",
@@ -960,7 +966,8 @@ describe("acp bridge", () => {
           id: "fake/default",
           displayName: "Fake Default",
           isDefault: false,
-          reasoningDiscovery: "unknown",
+          reasoningDiscovery: "known",
+          defaultReasoningEffort: "medium",
           supportedReasoningEfforts: [],
         },
         {
@@ -979,17 +986,30 @@ describe("acp bridge", () => {
         },
         {
           id: "fake/gen-2",
-          reasoningDiscovery: "unknown",
-          supportedReasoningEfforts: [],
+          reasoningDiscovery: "known",
+          defaultReasoningEffort: "low",
+          supportedReasoningEfforts: [
+            { reasoningEffort: "low" },
+            { reasoningEffort: "medium" },
+            { reasoningEffort: "high" },
+          ],
         },
       ],
       selectedOnlyModels: [],
     });
     expect(
-      loggedAcpRequests(requestLog).filter(
-        (request) => request.method === "session/set_config_option",
-      ),
-    ).toEqual([]);
+      loggedAcpRequests(requestLog)
+        .filter((request) => request.method === "session/set_config_option")
+        .map((request) => [
+          request.params?.["configId"],
+          request.params?.["value"],
+        ]),
+    ).toEqual([
+      ["model", "fake/default"],
+      ["model", "fake/gen-2"],
+      ["model", "fake/strong"],
+      ["effort", "none"],
+    ]);
   });
 
   it.each(["stale-once", "stale", "missing-model", "missing-value"])(
@@ -1546,7 +1566,7 @@ describe("acp bridge", () => {
       envVars: {
         FAKE_ACP_MODEL_CONFIG: "1",
         FAKE_ACP_LATE_MODEL: "opencode-go/glm-5.4",
-        FAKE_ACP_LATE_MODEL_DELAY_MS: "3500",
+        FAKE_ACP_LATE_MODEL_DELAY_MS: "100",
       },
     });
 

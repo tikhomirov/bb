@@ -1,0 +1,143 @@
+quality_level: 2
+max: 10
+pass: 5
+repair_limit: 3
+
+about: >
+  Score is set only for complex tasks and only together with a report.
+  Sum of groups — score 0–10. `score < pass` → `not done`, otherwise `done`.
+  `quality_level` is the criteria version (like PHPStan level). Start at 1.
+  Raising the level is a manual decision when the project is ready for stricter
+  requirements; it is not changed automatically. Level 2 raises the defaults to
+  coverage 85 and mutation 70 and requires integration tests and recorded checks;
+  level 3 raises them to coverage 90 and mutation 80 and requires contract tests.
+  Explicit values in this file can only make the requirements stricter than the
+  level defaults, never weaker.
+
+  Project notes (level 2): code tasks are gated on unit + integration tests,
+  recorded CI-equivalent checks (see `checks`), and a mutation score — the
+  level-2 rules inject the mutation_score gate (min 70) automatically.
+  Mutation runs use Stryker: pilot packages (@bb/text-utils, @bb/fuzzy-match)
+  carry stryker.config.json and a `mutation` script; run them with
+  `pnpm --filter <pkg> run mutation` (or `pnpm run mutation` for all). Print the
+  score with `node scripts/mutation-score.mjs <pkg>` and record it with
+  `aks test mutation --task <ID> --score <N>`. Coverage is still not a gate:
+  CI never measures it; for risky changes measure on demand
+  (`pnpm exec vitest run --coverage <paths>`) and record it with
+  `aks test coverage` only when it was actually measured.
+
+# Task completion criteria. Each group has levels 0..max; the score is the sum
+# of the chosen levels across all groups.
+groups:
+  - name: Result
+    max: 4
+    levels:
+      "0": No changes or task not solved
+      "1": Partially, main scenario does not work
+      "2": Main scenario works, criteria partially met
+      "3": Criteria met, edge cases checked
+      "4": "Fully: criteria, backward compatibility, migrations and docs if needed"
+  - name: Tests
+    max: 3
+    levels:
+      "0": Tests not run and not written
+      "1": Existing tests pass (pnpm exec turbo run test)
+      "2": Unit or integration tests added or updated
+      "3": Integration or E2E tests on risky spots (test:integration, mobile e2e), if applicable
+  - name: Project tools
+    max: 2
+    levels:
+      "0": Not run
+      "1": oxlint, oxfmt or typecheck run on changed paths
+      "2": All required checks from `checks` recorded as passed (CI-equivalent)
+  - name: Manual check and UX
+    max: 1
+    levels:
+      "0": Not checked or not applicable
+      "1": Scenarios checked; for UI — required resolutions, states and accessibility
+
+# TDD gates. Applied by default to tasks tagged `code` (and any tag listed in
+# applies_to). The red phase must be recorded before implementation starts.
+# At level 2 the mutation_score gate (min 70) is injected by the level rules;
+# scores come from Stryker runs — see `about`.
+tdd:
+  required: true
+  applies_to: [code]
+  failing_test_exists: true
+  tests_pass: true
+  min_adherence: 0.8
+  penalties:
+    failing_test_exists: 2
+    tests_pass: 3
+
+# No hard coverage or mutation targets in the file itself: CI does not
+# measure coverage, and the level-2 rules inject the mutation floor (70).
+test: {}
+
+# Definition of Ready: required fields before a gated task can start.
+dor:
+  applies_to: [code]
+  required:
+    - acceptance_criteria
+    - test_plan
+    - dependencies
+    - constraints
+
+# Definition of Done: operational gates before a gated task can close as done.
+# Coverage is intentionally not a DoD gate (see `about`).
+dod:
+  applies_to: [code]
+  require_tests: true
+  require_report: true
+  require_verifier: true
+  require_test_types: [unit, integration]
+
+# Static checks that must be recorded as passed before a code task can close.
+# They mirror the CI static jobs (.github/workflows/ci.yml); Turbo caching
+# keeps repeat runs cheap. Record with `aks check record` or
+# `aks task run --task <ID> --kind check --name <name> --command "..."`.
+# `required: false` checks are recorded when the change touches that area.
+checks:
+  lint: "pnpm exec turbo run lint lint:type-aware"
+  format: "node scripts/check-format.mjs"
+  repo_rules: "node scripts/check-repo-rules.mjs"
+  typecheck: "pnpm exec turbo run typecheck"
+  build:
+    command: "pnpm run build"
+    required: false
+  integration_tests:
+    command: "pnpm exec turbo run test:integration"
+    required: false
+
+# Automatic checks that must pass before a gated task can be closed as done.
+# Coverage is deliberately absent: not measured in CI. mutation_score,
+# checks_passed and test_types are injected by the level-2 rules anyway;
+# mutation_score is listed here to make the effective gate set explicit.
+quality_gates:
+  - failing_test_exists
+  - tests_pass
+  - test_types
+  - checks_passed
+  - mutation_score
+  - report_filled
+  - verifier
+  - tdd_cycle
+
+# Task tags from this list require an explicit human approval before done.
+# security: secret-storage, auth, sandboxing, plugin permissions.
+# data_migrations: drizzle schema/migration changes in packages/db.
+# infra: deploy workflows, bb-connect/tunnel, production configuration.
+human_review_required_for:
+  - security
+  - data_migrations
+  - infra
+
+# Extra checks required for sensitive tags, in addition to human approval.
+# Recorded via `aks check record` after a real run: a dependency audit
+# (pnpm audit) and a secret review of the diff for security-tagged tasks.
+security_checks_required_for:
+  - security
+
+security_checks:
+  - dependency_audit
+  - secret_scan

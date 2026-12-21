@@ -33,3 +33,12 @@ Lints, tests and CI enforce most conventions; their failure messages say what to
 
 - End every agent-created issue and PR body with `> AGENT GENERATED`; use `.github/PULL_REQUEST_TEMPLATE.md` for PRs.
 - Never tail the production bb connect gate (`bb-connect`) with `wrangler tail` or live logs: attaching resets its Durable Objects and drops every tunnel. Query stored Workers Logs or the GraphQL Analytics API, or reproduce against `bb-connect-staging`.
+
+<!-- aks:managed:start -->
+## AKS
+
+- Project code: `BBA`
+- New task: `aks task start "short description"` → `BBA-N`
+- Close: `aks task done <ID>`; complex task — report and `--score`
+- `.ai/TASKS.md` is a mirror of AKS, do not edit manually
+<!-- aks:managed:end -->

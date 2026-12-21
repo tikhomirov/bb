@@ -148,12 +148,7 @@ const CASES: StatusCase[] = [
     }),
   ),
   ...(
-    [
-      "workflows",
-      "backgroundAgents",
-      "backgroundCommands",
-      "planMode",
-    ] as const
+    ["workflows", "backgroundAgents", "backgroundCommands", "planMode"] as const
   ).map((activity): StatusCase => ({
     name: `a working draft with ${activity}`,
     thread: { [activity]: 1 },

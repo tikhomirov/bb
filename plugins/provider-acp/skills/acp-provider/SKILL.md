@@ -44,6 +44,12 @@ OpenCode can send a different model list after it starts a session. Each
 catalog refresh waits up to 10 seconds for a change to the model IDs. If
 OpenCode sends no model change, bb uses the list it already has.
 
+On machines running OpenCode Desktop, bb also respects models explicitly
+hidden in its model picker. Existing threads can retain a hidden selection.
+After a turn, OpenCode versions with `experimental.session.contextUsage`
+provide an estimated category breakdown under **Show details** in the
+composer's context ring. The same breakdown is available with `bb thread context`.
+
 OpenCode agents are session modes, not models selectable through BB's model
 field. OpenCode reports its primary agents as the `mode` session option. BB
 asks OpenCode for its models and modes in the directory the thread will run

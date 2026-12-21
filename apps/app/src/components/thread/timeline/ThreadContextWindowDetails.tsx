@@ -1,9 +1,34 @@
-import { useId, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useState,
+  type ReactNode,
+} from "react";
 import { cn } from "@bb/shared-ui/lib/utils";
-
+import { decodeContextEntryId, type ContextEntry } from "@bb/domain";
+import { useThreadTimelineNavigation } from "./ThreadTimelineNavigationContext.js";
+import { flashSearchTarget } from "@/lib/search-flash";
 import type { ContextCategory, ContextSnapshot } from "@bb/domain";
 
 type ContextWindowDetails = Pick<ContextSnapshot, "categories">;
+
+interface ContextEntryActions {
+  onClose?: () => void;
+}
+
+const ContextEntryActionsContext = createContext<ContextEntryActions>({});
+
+export function ContextEntryActionsProvider({
+  onClose,
+  children,
+}: ContextEntryActions & { children: ReactNode }) {
+  return (
+    <ContextEntryActionsContext.Provider value={{ onClose }}>
+      {children}
+    </ContextEntryActionsContext.Provider>
+  );
+}
 
 const CATEGORY_COLORS = [
   "var(--ansi-4)",
@@ -159,19 +184,103 @@ function CategoryRow({
               inWindow && "pr-[4.75rem] @max-[20rem]/context-window:pr-5",
             )}
           >
-            {category.entries.map((item) => (
-              <div key={item.id} className="flex items-baseline gap-3">
-                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
-                  {item.label}
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {item.tokens.toLocaleString("en-US")}
-                </span>
-              </div>
-            ))}
+            <ContextEntryList entries={category.entries} />
           </div>
         </ContextWindowReveal>
       ) : null}
+    </div>
+  );
+}
+
+function ContextEntryList({ entries }: { entries: readonly ContextEntry[] }) {
+  const navigation = useThreadTimelineNavigation();
+  const { onClose } = useContext(ContextEntryActionsContext);
+  const groups = new Map<string, ContextEntry[]>();
+  const ordinary: ContextEntry[] = [];
+  for (const entry of entries) {
+    const meta = decodeContextEntryId(entry.id).meta;
+    if (meta?.kind === "mcp") {
+      const server = meta.server ?? "MCP";
+      const group = groups.get(server) ?? [];
+      group.push(entry);
+      groups.set(server, group);
+    } else {
+      ordinary.push(entry);
+    }
+  }
+  const openSkill = (entry: ContextEntry) => {
+    const meta = decodeContextEntryId(entry.id).meta;
+    const filePath = entry.filePath ?? meta?.filePath;
+    if (!filePath || !navigation) return;
+    navigation.onOpenLocalFileLink({
+      lineRange: null,
+      openTargetId: null,
+      path: filePath,
+    });
+    onClose?.();
+  };
+  const jumpToCall = (entry: ContextEntry) => {
+    const meta = decodeContextEntryId(entry.id).meta;
+    const providerItemId = entry.providerItemId ?? meta?.callId;
+    if (!providerItemId) return;
+    const element = document.querySelector<HTMLElement>(
+      `[data-provider-item-id="${CSS.escape(providerItemId)}"]`,
+    );
+    if (!element) return;
+    element.scrollIntoView({ block: "center", behavior: "smooth" });
+    flashSearchTarget(element);
+    onClose?.();
+  };
+  const entryRow = (entry: ContextEntry, action?: () => void) => {
+    const label = (
+      <>
+        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+          {entry.label}
+        </span>
+        <span className="shrink-0 tabular-nums">
+          {entry.tokens.toLocaleString("en-US")}
+        </span>
+      </>
+    );
+    return action ? (
+      <button
+        key={entry.id}
+        type="button"
+        className="flex w-full items-baseline gap-3 rounded-xs text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={action}
+      >
+        {label}
+      </button>
+    ) : (
+      <div key={entry.id} className="flex items-baseline gap-3">
+        {label}
+      </div>
+    );
+  };
+  return (
+    <div className="space-y-1">
+      {ordinary.map((entry) => {
+        const meta = decodeContextEntryId(entry.id).meta;
+        return entryRow(
+          entry,
+          meta?.kind === "skill" && (entry.filePath || meta.filePath)
+            ? () => openSkill(entry)
+            : undefined,
+        );
+      })}
+      {[...groups.entries()].map(([server, calls]) => (
+        <div key={server} className="mt-1 border-t border-border-hairline pt-1">
+          <div className="flex items-baseline gap-3 font-medium text-foreground">
+            <span className="min-w-0 flex-1">MCP: {server}</span>
+            <span className="shrink-0 tabular-nums">
+              {calls.reduce((total, entry) => total + entry.tokens, 0).toLocaleString("en-US")}
+            </span>
+          </div>
+          <div className="space-y-1 pl-3">
+            {calls.map((entry) => entryRow(entry, () => jumpToCall(entry)))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

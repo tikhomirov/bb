@@ -51,6 +51,10 @@ import type {
   UnansweredInteractionCause,
 } from "@bb/provider-bridge-protocol/bridge-kit";
 import { execPortableFile } from "@bb/process-utils";
+import {
+  openCodeContextSnapshot,
+  openCodeModelFilter,
+} from "./opencode-desktop.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -97,7 +101,7 @@ import type { AcpMaintenanceDialect } from "./provider-maintenance.js";
 import { describeAcpSignIn } from "../auth-guidance.js";
 import {
   applyOpenCodeSessionPermissions,
-  openCodeUsesSessionPermissions,
+  supportsOpenCodeV2Api,
 } from "./opencode-session-permissions.js";
 import {
   planAcpElicitation,
@@ -133,6 +137,7 @@ import {
   acpSessionForkResultSchema,
   acpSessionNewResultSchema,
   acpSessionNotificationParamsSchema,
+  acpToolCallUpdateEventSchema,
   acpAgentMessageChunkUpdateSchema,
   acpCompactionUpdateSchema,
   extractAcpContentText,
@@ -283,6 +288,7 @@ interface AcpThreadSession {
   deferStartEmit: AcpDeferredStartEmitter | undefined;
   awaitingFirstPrompt: boolean;
   turnOutputCount: number;
+  skillCallDirectories: Map<string, string>;
 }
 
 type AcpDeferredStartEmitter = (
@@ -456,6 +462,53 @@ function emitGrokContextWindow(session: AcpThreadSession, used: number): void {
       ...(cost === undefined ? {} : { cost }),
     },
   ]);
+}
+
+async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
+  const { agent, envVars } = session.construction;
+  if (
+    session.dialect.id !== "opencode" ||
+    agent.args.at(-1) !== "acp" ||
+    !supportsOpenCodeV2Api(session.capabilities?.agentInfo?.version)
+  )
+    return;
+  try {
+    const { stdout } = await execPortableFile(
+      agent.command,
+      [
+        ...agent.args.slice(0, -1),
+        "api",
+        "experimental.session.contextUsage",
+        "--param",
+        `sessionID=${session.providerThreadId}`,
+      ],
+      {
+        cwd: session.cwd,
+        env: buildProviderCliEnv(envVars),
+        timeout: 3000,
+        maxBuffer: 2 * 1024 * 1024,
+      },
+    );
+    const snapshot = openCodeContextSnapshot(
+      JSON.parse(stdout),
+      session.providerThreadId,
+      session.model.snapshot().usage?.size ?? null,
+      session.skillCallDirectories,
+    );
+    if (snapshot && !session.stopping)
+      sendThreadDeltas(session.bbThreadId, [
+        {
+          kind: "contextWindow",
+          used: snapshot.usedTokens,
+          size: snapshot.contextWindowTokens,
+          estimated: true,
+          snapshot,
+          attach: "open",
+        },
+      ]);
+  } catch {
+    return;
+  }
 }
 
 function emitPromptTokenUsage(
@@ -770,6 +823,8 @@ const ACP_DEFAULT_MODEL: AvailableModel = {
 
 const MODEL_LIST_TIMEOUT_MS = 30_000;
 const ACP_NATIVE_REASONING_DISCOVERY_TIMEOUT_MS = 5_000;
+const ACP_NATIVE_REASONING_DISCOVERY_ALL_TIMEOUT_MS = 15_000;
+const MODEL_LIST_UPDATE_SETTLE_MS = 250;
 const AUTH_REQUIRED_MODEL_LIST_ERROR_MESSAGE =
   "ACP agent is not authenticated.";
 
@@ -1305,26 +1360,28 @@ function watchDiscoveryConfigUpdates() {
       closed = true;
       checkForUpdate?.();
     },
-    async waitForModelUpdate(
-      sessionId: string,
-      initialModelIds: ReadonlySet<string>,
-      timeoutMs: number,
-    ) {
+    async waitForModelUpdate(sessionId: string, timeoutMs: number) {
       await new Promise<void>((resolve) => {
-        const timeout = setTimeout(resolve, timeoutMs);
+        let settled: ReturnType<typeof setTimeout> | undefined;
+        const finish = () => {
+          if (settled !== undefined) clearTimeout(settled);
+          clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = setTimeout(finish, timeoutMs);
         checkForUpdate = () => {
-          const options = findAcpModelConfigOption(
-            latestBySession.get(sessionId),
-          )?.options;
-          if (
-            closed ||
-            (options !== undefined &&
-              (options.length !== initialModelIds.size ||
-                options.some(({ value }) => !initialModelIds.has(value))))
-          ) {
-            clearTimeout(timeout);
-            resolve();
+          if (closed) {
+            finish();
+            return;
           }
+          if (
+            findAcpModelConfigOption(latestBySession.get(sessionId))?.options ===
+            undefined
+          ) {
+            return;
+          }
+          if (settled !== undefined) clearTimeout(settled);
+          settled = setTimeout(finish, MODEL_LIST_UPDATE_SETTLE_MS);
         };
         checkForUpdate();
       });
@@ -1414,14 +1471,8 @@ async function loadSessionDiscoveredModels(
     }
 
     if (dialect.modelCatalogUpdateTimeoutMs !== undefined) {
-      const modelOption = findAcpModelConfigOption(newSession.configOptions);
-      const initialModelIds = new Set(
-        modelOption?.options?.map(({ value }) => value) ??
-          newSession.models?.availableModels?.map(({ modelId }) => modelId),
-      );
       await configUpdates.waitForModelUpdate(
         newSession.sessionId,
-        initialModelIds,
         dialect.modelCatalogUpdateTimeoutMs,
       );
     }
@@ -1457,6 +1508,7 @@ async function loadSessionDiscoveredModels(
         selectedModel !== undefined && declaredSupport.has(selectedModel)
           ? undefined
           : selectedModel,
+      probeAllModels: selectedModel === undefined && declaredSupport.size === 0,
     });
     const sessionDescriptions = new Map(
       sessionModels.map((model) => [model.id, model.description]),
@@ -1520,6 +1572,7 @@ async function discoverAcpNativeModelSupport(args: {
   modelOption: AcpConfigOption | undefined;
   configOptions: readonly AcpConfigOption[] | undefined;
   selectedModel: string | undefined;
+  probeAllModels: boolean;
 }): Promise<ReadonlyMap<string, AcpNativeModelSupport>> {
   const modelOption = args.modelOption;
   const modelValues = new Set(
@@ -1534,51 +1587,81 @@ async function discoverAcpNativeModelSupport(args: {
     supportByModel.set(currentValue, acpNativeModelSupport(args.configOptions));
   }
   const selectedModel = args.selectedModel;
-  if (
-    selectedModel === undefined ||
-    selectedModel === currentValue ||
-    !modelValues.has(selectedModel)
-  ) {
+  const targets = args.probeAllModels
+    ? [...modelValues].filter((value) => value !== currentValue)
+    : selectedModel !== undefined &&
+        selectedModel !== currentValue &&
+        modelValues.has(selectedModel)
+      ? [selectedModel]
+      : [];
+  if (targets.length === 0) {
     return supportByModel;
   }
 
-  const deadline = Date.now() + ACP_NATIVE_REASONING_DISCOVERY_TIMEOUT_MS;
+  const deadline =
+    Date.now() +
+    (args.probeAllModels
+      ? ACP_NATIVE_REASONING_DISCOVERY_ALL_TIMEOUT_MS
+      : ACP_NATIVE_REASONING_DISCOVERY_TIMEOUT_MS);
   let probeError: unknown = null;
+  let consecutiveFailures = 0;
   try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const configState: AcpConfigStateResult = await args.connection.request({
-        method: "session/set_config_option",
-        params: {
-          sessionId: args.sessionId,
-          configId: modelOption.id,
-          value: selectedModel,
-        },
-        resultSchema: acpConfigStateResultSchema,
-        timeoutMs: Math.max(1, deadline - Date.now()),
-      });
-      if (
-        findAcpModelConfigOption(configState.configOptions)?.currentValue ===
-        selectedModel
-      ) {
-        supportByModel.set(
-          selectedModel,
-          acpNativeModelSupport(configState.configOptions),
-        );
+    for (const target of targets) {
+      if (Date.now() >= deadline) {
         break;
       }
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const configState: AcpConfigStateResult =
+            await args.connection.request({
+              method: "session/set_config_option",
+              params: {
+                sessionId: args.sessionId,
+                configId: modelOption.id,
+                value: target,
+              },
+              resultSchema: acpConfigStateResultSchema,
+              timeoutMs: Math.max(1, deadline - Date.now()),
+            });
+          if (
+            findAcpModelConfigOption(configState.configOptions)?.currentValue ===
+            target
+          ) {
+            supportByModel.set(
+              target,
+              acpNativeModelSupport(configState.configOptions),
+            );
+            break;
+          }
+        }
+        consecutiveFailures = 0;
+      } catch (error) {
+        if (!args.probeAllModels) {
+          probeError = error;
+          break;
+        }
+        consecutiveFailures += 1;
+        process.stderr.write(
+          `acp bridge: skipping ACP-native reasoning discovery for "${target}": ${
+            error instanceof Error ? error.message : String(error)
+          }\n`,
+        );
+        if (consecutiveFailures >= 3 || Date.now() >= deadline) {
+          break;
+        }
+      }
     }
-  } catch (error) {
-    probeError = error;
+  } finally {
+    await restoreAcpDiscoverySessionConfig({
+      connection: args.connection,
+      sessionId: args.sessionId,
+      modelOption,
+      configOptions: args.configOptions,
+    });
   }
-  await restoreAcpDiscoverySessionConfig({
-    connection: args.connection,
-    sessionId: args.sessionId,
-    modelOption,
-    configOptions: args.configOptions,
-  });
   if (probeError !== null) {
     throw new Error(
-      `ACP-native reasoning discovery for model "${selectedModel}" failed: ${
+      `ACP-native reasoning discovery for model "${selectedModel ?? ""}" failed: ${
         probeError instanceof Error ? probeError.message : String(probeError)
       }`,
       { cause: probeError },
@@ -2830,6 +2913,7 @@ async function startAgentSession(
     pendingToolCalls: new Set(),
     deferStartEmit: emitStartNotification,
     awaitingFirstPrompt: true,
+    skillCallDirectories: new Map(),
   };
   sessionsByBbThreadId.set(bbThreadId, session);
 
@@ -3049,7 +3133,7 @@ async function startAgentSession(
     }
     if (
       dialect.id === "opencode" &&
-      openCodeUsesSessionPermissions(capabilities.agentInfo?.version)
+      supportsOpenCodeV2Api(capabilities.agentInfo?.version)
     ) {
       await applyOpenCodeSessionPermissions({
         agentCommand: params.agent.command,
@@ -3784,6 +3868,7 @@ function runTurn(
             const result = await promptResult;
             stopReason = result.stopReason;
             emitPromptTokenUsage(session, result);
+            await reportOpenCodeContext(session);
             const grokUsage = grokContextUsageFromPromptResult(result);
             if (grokUsage !== undefined) {
               emitGrokContextWindow(session, grokUsage.used);
@@ -4122,8 +4207,9 @@ function startCompaction(
   acceptTurnInput(session, pending);
 
   session.turnSettled = promptResult
-    .then((result) => {
+    .then(async (result) => {
       emitPromptTokenUsage(session, result);
+      await reportOpenCodeContext(session);
       const grokUsage = grokContextUsageFromPromptResult(result);
       if (grokUsage !== undefined) {
         emitGrokContextWindow(session, grokUsage.used);
@@ -4269,6 +4355,7 @@ function handleSessionUpdateNotification(
   if (session.loading) {
     if (parsed.data.sessionId === session.loadingSessionId) {
       session.model.applySessionUpdate(rawUpdate);
+      rememberOpenCodeSkillDirectory(session, parsed.data.update);
       if (parsed.data.update.sessionUpdate === "usage_update") {
         const usageUpdate = acpUsageUpdateSchema.safeParse(parsed.data.update);
         if (usageUpdate.success) {
@@ -4290,6 +4377,7 @@ function handleSessionUpdateNotification(
   if (parsed.data.sessionId !== session.providerThreadId) {
     return;
   }
+  rememberOpenCodeSkillDirectory(session, parsed.data.update);
   if (parsed.data.update.sessionUpdate === "config_option_update") {
     const configState = acpConfigStateResultSchema.safeParse(
       parsed.data.update,
@@ -4309,6 +4397,30 @@ function handleSessionUpdateNotification(
       : compactionUpdateFromExtension(session, metaCompaction),
     rawUpdate,
   );
+}
+
+function rememberOpenCodeSkillDirectory(
+  session: AcpThreadSession,
+  update: AcpSessionUpdate,
+): void {
+  if (session.dialect.id !== "opencode") return;
+  const parsed = acpToolCallUpdateEventSchema.safeParse(update);
+  if (!parsed.success) return;
+  const { toolCallId, name, rawInput, rawOutput } = parsed.data;
+  const input = isJsonObject(rawInput) ? rawInput : undefined;
+  const output = isJsonObject(rawOutput) ? rawOutput : undefined;
+  const metadata =
+    output !== undefined && isJsonObject(output["metadata"])
+      ? output["metadata"]
+      : undefined;
+  const toolName = name ?? (typeof input?.["id"] === "string" ? "skill" : "");
+  const directory =
+    typeof metadata?.["directory"] === "string"
+      ? metadata["directory"]
+      : undefined;
+  if (toolName === "skill" && directory !== undefined && directory.length > 0) {
+    session.skillCallDirectories.set(toolCallId, directory);
+  }
 }
 
 function compactionUpdateFromExtension(
@@ -4477,22 +4589,42 @@ async function handleModelList(
       : models.map((model) => ({ ...model, sessionOptions: [...options] }));
   }
   async function sendModels(models: readonly AvailableModel[]): Promise<void> {
-    sendResult(
-      id,
-      splitPrimaryModels(
-        withDeclaredOptions(
-          applyConfiguredReasoningToModels(
-            models.map((model) => dialect.presentModel?.(model) ?? model),
-            {
-              reasoningCli: params.reasoningCli,
-              nativeReasoning: params.nativeReasoning,
-            },
-          ),
-          await declaredOptions(),
+    const split = splitPrimaryModels(
+      withDeclaredOptions(
+        applyConfiguredReasoningToModels(
+          models.map((model) => dialect.presentModel?.(model) ?? model),
+          {
+            reasoningCli: params.reasoningCli,
+            nativeReasoning: params.nativeReasoning,
+          },
         ),
-        params.primaryModels,
+        await declaredOptions(),
       ),
+      params.primaryModels,
     );
+    if (resolvedDialectId === "opencode") {
+      const isVisible = openCodeModelFilter(
+        buildProviderCliEnv(
+          params.agent?.envVars ?? params.listCommand?.envVars,
+        ),
+      );
+      if (isVisible !== null) {
+        const visible = split.models.filter((model) => isVisible(model.id));
+        split.selectedOnlyModels = split.selectedOnlyModels.filter(
+          (model) => isVisible(model.id) || model.id === selectedModel,
+        );
+        const current = split.models.find(
+          (model) => model.id === selectedModel && !isVisible(model.id),
+        );
+        if (current)
+          split.selectedOnlyModels.push({ ...current, isDefault: false });
+        split.models = visible;
+        if (visible.length && !visible.some((model) => model.isDefault)) {
+          visible[0] = { ...visible[0], isDefault: true };
+        }
+      }
+    }
+    sendResult(id, split);
   }
 
   const catalog = params.listCommand

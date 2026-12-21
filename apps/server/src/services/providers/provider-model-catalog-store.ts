@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
   deleteStoredProviderModelCatalogsForHost,
   getHost,
   getStoredProviderModelCatalog,
@@ -192,6 +203,142 @@ interface CatalogLaunch {
   fingerprint: string;
 }
 
+const RUNE_MODEL_STAMP_TTL_MS = 2_000;
+let runeModelStampCache: { at: number; stamp: string | null } | null = null;
+
+function readOpenCodeRuneModelState(dbPath: string): string | null {
+  let database: DatabaseSync | undefined;
+  try {
+    database = new DatabaseSync(dbPath, { readOnly: true });
+    database.exec("PRAGMA busy_timeout = 250");
+    const row = database
+      .prepare("SELECT value FROM state WHERE name = ? AND key = ?")
+      .get("opencode.global.dat", "model");
+    const value: unknown =
+      typeof row === "object" && row !== null
+        ? Reflect.get(row, "value")
+        : undefined;
+    return typeof value === "string" ? value : null;
+  } catch {
+    return readOpenCodeRuneModelStateFromCopy(dbPath);
+  } finally {
+    database?.close();
+  }
+}
+
+function readOpenCodeRuneModelStateFromCopy(dbPath: string): string | null {
+  let tempDir: string | undefined;
+  let database: DatabaseSync | undefined;
+  try {
+    tempDir = mkdtempSync(join(tmpdir(), "bb-opencode-models-stamp-"));
+    const copyPath = join(tempDir, "opencode.sqlite");
+    copyFileSync(dbPath, copyPath);
+    const walPath = `${dbPath}-wal`;
+    if (existsSync(walPath)) {
+      copyFileSync(walPath, `${copyPath}-wal`);
+    }
+    database = new DatabaseSync(copyPath);
+    database.exec("PRAGMA busy_timeout = 250");
+    const row = database
+      .prepare("SELECT value FROM state WHERE name = ? AND key = ?")
+      .get("opencode.global.dat", "model");
+    const value: unknown =
+      typeof row === "object" && row !== null
+        ? Reflect.get(row, "value")
+        : undefined;
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  } finally {
+    database?.close();
+    if (tempDir !== undefined) {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
+}
+
+function computeOpenCodeRuneModelStamp(): string | null {
+  const home = process.env.HOME ?? homedir();
+  const dataHome = process.env.XDG_DATA_HOME ?? join(home, ".local", "share");
+  let entries: string[];
+  try {
+    entries = readdirSync(dataHome);
+  } catch {
+    return null;
+  }
+  const values: string[] = [];
+  for (const entry of entries) {
+    if (!entry.startsWith("rune-opencode")) {
+      continue;
+    }
+    const dbPath = join(dataHome, entry, "opencode.sqlite");
+    try {
+      if (!statSync(dbPath).isFile()) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+    const value = readOpenCodeRuneModelState(dbPath);
+    if (value !== null) {
+      values.push(value);
+    }
+  }
+  if (values.length === 0) {
+    return null;
+  }
+  return createHash("sha256").update(values.join("\0")).digest("hex");
+}
+
+function openCodeRuneModelStamp(): string | null {
+  const now = Date.now();
+  if (
+    runeModelStampCache !== null &&
+    now - runeModelStampCache.at < RUNE_MODEL_STAMP_TTL_MS
+  ) {
+    return runeModelStampCache.stamp;
+  }
+  const stamp = computeOpenCodeRuneModelStamp();
+  runeModelStampCache = { at: now, stamp };
+  return stamp;
+}
+
+function openCodeConfigStamp(bridgeLaunch: HostDaemonBridgeLaunch): unknown {
+  const providerOptions = bridgeLaunch.providerOptions;
+  if (
+    typeof providerOptions !== "object" ||
+    providerOptions === null ||
+    Array.isArray(providerOptions) ||
+    (providerOptions as Record<string, unknown>).acpDialect !== "opencode"
+  ) {
+    return null;
+  }
+  const configDir =
+    process.env.XDG_CONFIG_HOME ??
+    join(process.env.HOME ?? homedir(), ".config");
+  const candidates = [
+    join(configDir, "opencode", "opencode.json"),
+    join(configDir, "opencode", "opencode.jsonc"),
+    join(configDir, "opencode", "config.json"),
+  ];
+  const custom = process.env.OPENCODE_CONFIG;
+  if (custom !== undefined && custom !== "") {
+    candidates.push(custom);
+  }
+  return {
+    version: 3,
+    files: candidates.map((file) => {
+      try {
+        const stat = statSync(file);
+        return [file, stat.mtimeMs, stat.size];
+      } catch {
+        return null;
+      }
+    }),
+    runeModels: openCodeRuneModelStamp(),
+  };
+}
+
 async function resolveCatalogLaunch(args: {
   hostId: string;
   providerId: string;
@@ -211,6 +358,7 @@ async function resolveCatalogLaunch(args: {
         bridgeLaunch.providerOptions,
         bridgeLaunch.envPassthrough,
         contributedEnv.map((entry) => [entry.name, entry.value]),
+        openCodeConfigStamp(bridgeLaunch),
       ]),
     )
     .digest("hex");

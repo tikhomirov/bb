@@ -6,6 +6,7 @@ import {
   type ThreadEventItemApprovalStatus,
   type ThreadEventItemStatus,
 } from "@bb/domain";
+import { providerItemIdFromToolArgs, stripInternalToolArgs } from "@bb/domain";
 import type { EventProjection } from "./event-projection.js";
 import type {
   EventProjectionApprovalLifecycleStatus,
@@ -120,6 +121,18 @@ function toolArgs(
     parsed[key] = jsonValueSchema.parse(value);
   }
   return parsed;
+}
+
+function visibleToolArgs(args: Record<string, unknown> | undefined): {
+  args: JsonObject | null;
+  providerItemId: string | undefined;
+} {
+  const providerItemId = providerItemIdFromToolArgs(args);
+  const visible = stripInternalToolArgs(args);
+  return {
+    args: toolArgs(visible ?? undefined),
+    providerItemId,
+  };
 }
 
 function visibleRunningOutput(record: ItemRecord, settled: boolean): string {
@@ -385,6 +398,11 @@ function itemRecordMessages(
       ];
     }
     case "toolCall": {
+      const callArgs = visibleToolArgs(
+        (record.firstItem?.type === "toolCall"
+          ? record.firstItem.arguments
+          : undefined) ?? item.arguments,
+      );
       const result = item.result;
       const output =
         typeof result === "string"
@@ -399,11 +417,10 @@ function itemRecordMessages(
           toolName: toolCallName(
             record.firstItem?.type === "toolCall" ? record.firstItem : item,
           ),
-          toolArgs: toolArgs(
-            (record.firstItem?.type === "toolCall"
-              ? record.firstItem.arguments
-              : undefined) ?? item.arguments,
-          ),
+          toolArgs: callArgs.args,
+          ...(callArgs.providerItemId === undefined
+            ? {}
+            : { providerItemId: callArgs.providerItemId }),
           output: record.finished
             ? (output ?? item.error ?? "")
             : (record.progress ?? ""),

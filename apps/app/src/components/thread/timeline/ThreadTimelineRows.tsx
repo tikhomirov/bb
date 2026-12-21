@@ -2127,6 +2127,11 @@ function TimelineRowItem({
     <div
       ref={composedRef}
       data-timeline-row-id={row.id}
+      data-provider-item-id={
+        row.kind === "work" && row.workKind === "tool"
+          ? row.providerItemId
+          : undefined
+      }
       data-timeline-window-key={windowKey}
       className={
         isTopLevel && !windowingEnabled

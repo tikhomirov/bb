@@ -11,6 +11,7 @@ import {
 
 import {
   ContextWindowReveal,
+  ContextEntryActionsProvider,
   ThreadContextWindowDetails,
   ThreadContextWindowSegments,
 } from "./ThreadContextWindowDetails.js";
@@ -41,7 +42,7 @@ export function ThreadContextWindowCard({
   const details = usage.snapshot?.categories.length
     ? usage.snapshot
     : undefined;
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(true);
   const detailsId = useId();
   const usedPercent = calculateContextWindowUsagePercent(usage);
   const leftPercent = Math.max(0, 100 - usedPercent);
@@ -152,10 +153,12 @@ export function ThreadContextWindowCard({
         <>
           <div className="-mx-2 max-md:pointer-coarse:-mx-4">
             <ContextWindowReveal id={detailsId} open={detailsExpanded}>
-              <ThreadContextWindowDetails
-                details={details}
-                capacity={usage.modelContextWindow}
-              />
+              <ContextEntryActionsProvider>
+                <ThreadContextWindowDetails
+                  details={details}
+                  capacity={usage.modelContextWindow}
+                />
+              </ContextEntryActionsProvider>
             </ContextWindowReveal>
           </div>
           <button
@@ -276,11 +279,15 @@ export function ThreadContextWindowIndicator({
         mobileTitle={titleLabel}
         className="w-auto overflow-visible border-0 bg-transparent p-0 shadow-none max-md:p-0"
       >
-        <ThreadContextWindowCard
-          usage={usage}
-          nextModelLabel={nextModelLabel}
-          className="max-md:w-full max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-4 max-md:pt-2 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:shadow-none"
-        />
+        <ContextEntryActionsProvider
+          onClose={() => handleOpenChange(false)}
+        >
+          <ThreadContextWindowCard
+            usage={usage}
+            nextModelLabel={nextModelLabel}
+            className="max-md:w-full max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-4 max-md:pt-2 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:shadow-none"
+          />
+        </ContextEntryActionsProvider>
       </PopoverContent>
     </Popover>
   );

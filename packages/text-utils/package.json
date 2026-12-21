@@ -15,7 +15,8 @@
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "typecheck": "tsrs --noEmit",
     "lint:type-aware": "oxlint -c ../../.oxlintrc.type-aware.json",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "mutation": "stryker run"
   },
   "devDependencies": {
     "@bb/tsconfig": "workspace:*",

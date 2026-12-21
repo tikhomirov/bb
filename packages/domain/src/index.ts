@@ -1,4 +1,6 @@
+export * from "./context-entry-meta.js";
 export * from "./context-snapshot.js";
+export * from "./internal-tool-args.js";
 export * from "./active-thinking.js";
 export * from "./acp-cli.js";
 export * from "./native-roots.js";

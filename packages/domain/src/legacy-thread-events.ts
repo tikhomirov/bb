@@ -226,7 +226,9 @@ export function formatToolCallCommand(
   args: Record<string, unknown> | null | undefined,
 ): string {
   if (!args) return tool;
-  const entries = Object.entries(args).filter(([, v]) => v !== undefined);
+  const entries = Object.entries(args).filter(
+    ([key, value]) => key !== "__bbProviderItemId" && value !== undefined,
+  );
   if (entries.length === 0) return tool;
   const compact = entries
     .map(([k, v]) => {

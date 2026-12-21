@@ -637,6 +637,9 @@ function convertMessage(
           callId: message.callId,
           toolName: message.toolName,
           toolArgs: message.toolArgs,
+          ...(message.providerItemId === undefined
+            ? {}
+            : { providerItemId: message.providerItemId }),
           output: message.output,
           completedAt: message.completedAt,
           approvalStatus: message.approvalStatus,

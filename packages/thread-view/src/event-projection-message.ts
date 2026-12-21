@@ -162,6 +162,7 @@ export interface EventProjectionToolCallMessage
   kind: "tool-call";
   toolName: string;
   toolArgs: JsonObject | null;
+  providerItemId?: string;
   callId: string;
   output: string;
   completedAt: number | null;
