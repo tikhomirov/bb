@@ -901,6 +901,8 @@ export const updateThreadRequestSchema = z
       z.string().min(1),
       sessionOptionValueSchema.nullable(),
     ),
+    /** Stages or clears a requirement for the first native OpenCode session. */
+    initialOpenCodePlan: z.boolean(),
     visibility: threadVisibilitySchema,
     parentNotifications: threadParentNotificationsSchema,
   })
@@ -915,8 +917,15 @@ export const updateThreadRequestSchema = z
       value.model !== undefined ||
       value.reasoningLevel !== undefined ||
       value.sessionOptions !== undefined ||
+      value.initialOpenCodePlan !== undefined ||
       value.visibility !== undefined,
     "At least one field must be provided",
+  )
+  .refine(
+    (value) =>
+      value.initialOpenCodePlan === undefined ||
+      Object.keys(value).length === 1,
+    "initialOpenCodePlan must be updated on its own",
   );
 export type UpdateThreadRequest = z.infer<typeof updateThreadRequestSchema>;
 

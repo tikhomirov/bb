@@ -300,6 +300,7 @@ const threadStartCommandSchema = hostDaemonThreadTargetSchema
   .merge(hostDaemonThreadRuntimeContextSchema)
   .extend({
     type: z.literal("thread.start"),
+    requireInitialOpenCodePlan: z.literal(true).optional(),
     requestId: clientTurnRequestIdSchema,
     input: z.array(promptInputSchema),
     inputGroups: z.array(z.array(promptInputSchema).min(1)).min(1).optional(),
@@ -313,6 +314,19 @@ const threadStartCommandSchema = hostDaemonThreadTargetSchema
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (
+      value.requireInitialOpenCodePlan &&
+      (value.providerId !== "acp-opencode" ||
+        value.options.sessionOptions?.["mode"] !== "plan" ||
+        value.fork !== undefined)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Initial Plan requires a new OpenCode session explicitly configured to Plan",
+        path: ["requireInitialOpenCodePlan"],
+      });
+    }
     if (value.fork === undefined && value.input.length === 0) {
       ctx.addIssue({
         code: "custom",

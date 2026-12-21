@@ -204,6 +204,8 @@ const unmappedReasoningConfig =
 const acceptNativeReasoning =
   process.env.FAKE_ACP_ACCEPT_NATIVE_REASONING === "1";
 const sessionOptionsConfig = process.env.FAKE_ACP_SESSION_OPTIONS === "1";
+const sessionOptionId = process.env.FAKE_ACP_SESSION_OPTION_ID ?? "approach";
+const sessionOptionAckOnly = process.env.FAKE_ACP_SESSION_OPTION_ACK_ONLY === "1";
 const sessionOptionRejectedValue =
   process.env.FAKE_ACP_SESSION_OPTION_REJECTED_VALUE;
 let selectedApproach = "build";
@@ -519,7 +521,7 @@ function grokConfigOptions() {
 function sessionOptionConfigOptions() {
   return [
     {
-      id: "approach",
+      id: sessionOptionId,
       name: "Approach",
       description: "How the agent works on a task",
       category: "mode",
@@ -1692,13 +1694,17 @@ async function handleMessage(message) {
         send({ jsonrpc: "2.0", id: message.id, result: configState() });
         return;
       }
-      if (configId === "approach" && sessionOptionsConfig) {
+      if (configId === sessionOptionId && sessionOptionsConfig) {
         if (value === sessionOptionRejectedValue) {
           send({
             jsonrpc: "2.0",
             id: message.id,
             error: { code: -32602, message: `approach unavailable: ${value}` },
           });
+          return;
+        }
+        if (sessionOptionAckOnly) {
+          send({ jsonrpc: "2.0", id: message.id, result: null });
           return;
         }
         selectedApproach = value;

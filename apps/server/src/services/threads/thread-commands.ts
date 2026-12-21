@@ -340,6 +340,19 @@ export async function buildThreadStartCommand(
     model: args.execution.model,
   });
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
+  const options = toRuntimeExecutionOptions({
+    deps,
+    execution: args.execution,
+    host: {
+      id: args.environment.hostId,
+      workspacePath: runtimeContext.workspacePath,
+    },
+    input: args.input,
+    permissionEscalation: args.permissionEscalation,
+    projectId: args.projectId,
+    providerId: args.providerId,
+    threadId: args.thread.id,
+  });
   return {
     type: "thread.start",
     environmentId: args.environment.id,
@@ -355,19 +368,12 @@ export async function buildThreadStartCommand(
     ...(args.inputGroups !== undefined
       ? { inputGroups: args.inputGroups }
       : {}),
-    options: toRuntimeExecutionOptions({
-      deps,
-      execution: args.execution,
-      host: {
-        id: args.environment.hostId,
-        workspacePath: runtimeContext.workspacePath,
-      },
-      input: args.input,
-      permissionEscalation: args.permissionEscalation,
-      projectId: args.projectId,
-      providerId: args.providerId,
-      threadId: args.thread.id,
-    }),
+    options,
+    ...(args.providerId === "acp-opencode" &&
+    args.fork === null &&
+    options.sessionOptions?.["mode"] === "plan"
+      ? { requireInitialOpenCodePlan: true as const }
+      : {}),
     instructions: runtimeContext.instructions,
     additionalWorkspaceFolders: runtimeContext.additionalWorkspaceFolders,
     dynamicTools: runtimeContext.dynamicTools,
