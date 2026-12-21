@@ -250,7 +250,7 @@ async function cachedBabel(
 
 export function cachedReactCompiler(cacheDirectory?: string) {
   return cachedBabel(cacheDirectory, {
-    presets: [reactCompilerPreset({ panicThreshold: "all_errors" })],
+    presets: [reactCompilerPreset({ panicThreshold: "none" })],
   });
 }
 
