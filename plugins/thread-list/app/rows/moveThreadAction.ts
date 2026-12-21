@@ -226,13 +226,20 @@ export const moveThreadAction: ThreadActionRegistration<
   },
 };
 
-function useProjectMoveDestinations(): readonly ThreadProjectMoveDestination[] {
+function useProjectMoveDestinations() {
   const { projects } = experimental_useSidebarThreads();
-  return projects.map((project) => ({ id: project.id, label: project.name }));
+  const sdk = useSdk();
+  return {
+    destinations: projects.map((project) => ({
+      id: project.id,
+      label: project.name,
+    })),
+    sdk,
+  };
 }
 
-export const moveThreadProjectAction: PluginThreadActionRegistration<
-  readonly ThreadProjectMoveDestination[]
+export const moveThreadProjectAction: ThreadActionRegistration<
+  ReturnType<typeof useProjectMoveDestinations>
 > = {
   id: "move-project",
   title: "Move to project",
@@ -240,7 +247,7 @@ export const moveThreadProjectAction: PluginThreadActionRegistration<
   group: experimental_THREAD_ACTION_GROUPS.organize,
   order: 51,
   useData: useProjectMoveDestinations,
-  item: ({ thread, data: destinations, sdk }) => {
+  item: ({ thread, data: { destinations, sdk } }) => {
     if (
       thread.parentThreadId !== null ||
       thread.archivedAt !== null ||
@@ -273,7 +280,7 @@ export const moveThreadProjectAction: PluginThreadActionRegistration<
       },
     };
   },
-  experimental_bulkItem: ({ threads, data: destinations, sdk }) => {
+  bulkItem: ({ threads, data: { destinations, sdk } }) => {
     const available = destinations.filter((destination) =>
       threads.some((thread) => thread.projectId !== destination.id),
     );

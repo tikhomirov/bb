@@ -21,8 +21,7 @@ import {
 } from "../preferences/preferences-sync.js";
 
 installTestPluginRuntime();
-const { experimental_useAppPanel, useBbNavigate, useSdk } =
-  await import("@get-bb/plugin-sdk/app");
+const { experimental_useAppPanel } = await import("@get-bb/plugin-sdk/app");
 const { moveThreadAction, moveThreadProjectAction } =
   await import("./moveThreadAction.js");
 
@@ -74,8 +73,6 @@ function Probe({ collected }: { collected: { current: Collected | null } }) {
     threads: [],
   });
   if (projectData === undefined) throw new Error("Project move reads projects");
-  const sdk: PluginBrowserBbSdk = useSdk();
-  const navigate: BbNavigate = useBbNavigate();
   const panel = experimental_useAppPanel();
   collected.current = {
     item: (thread) =>
