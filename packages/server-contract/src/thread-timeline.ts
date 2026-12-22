@@ -664,6 +664,7 @@ export interface TimelineTurnRow extends TimelineRowBase {
   status: TimelineRowStatus;
   summaryCount: number;
   completedAt: number | null;
+  outputTokens?: number;
   children: TimelineRow[] | null;
 }
 
@@ -673,6 +674,7 @@ export const timelineTurnRowSchema = timelineRowBaseSchema.extend({
   status: timelineRowStatusSchema,
   summaryCount: z.number().int().nonnegative(),
   completedAt: z.number().nullable(),
+  outputTokens: z.number().optional(),
   children: z.array(z.lazy(() => timelineRowSchema)).nullable(),
 }) satisfies z.ZodType<TimelineTurnRow>;
 

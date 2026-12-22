@@ -98,6 +98,10 @@ export type TimelineTitleDecoration =
     }
   | { kind: "diff-stats"; added: number; removed: number }
   | {
+      kind: "token-rate";
+      tokensPerSecond: number;
+    }
+  | {
       kind: "badge";
       glyph: string;
       label: string;
@@ -328,6 +332,8 @@ export function formatTimelineDecorationText(
         removed: d.removed,
         hideZero: true,
       });
+    case "token-rate":
+      return `${d.tokensPerSecond.toFixed(1)} tok/s`;
     case "badge":
       return `(${d.label})`;
     default:
@@ -1615,6 +1621,19 @@ function mapWorkSummaryTitle(
   });
 }
 
+function completedTurnTokenRateDecoration(
+  row: TimelineViewTurnRow,
+): TimelineTitleDecoration | null {
+  const outputTokens = row.outputTokens;
+  if (outputTokens === undefined || outputTokens <= 0) return null;
+  if (row.completedAt === null) return null;
+  const durationMs = row.completedAt - row.startedAt;
+  if (visibleDurationMs(durationMs) === null) return null;
+  const tokensPerSecond = outputTokens / (durationMs / 1000);
+  if (!Number.isFinite(tokensPerSecond) || tokensPerSecond <= 0) return null;
+  return { kind: "token-rate", tokensPerSecond };
+}
+
 function mapTurnTitle(row: TimelineViewTurnRow): TimelineTitle {
   const isPending = row.status === "pending";
   const durationDeco = isPending
@@ -1623,9 +1642,11 @@ function mapTurnTitle(row: TimelineViewTurnRow): TimelineTitle {
   const hasCapturedDuration =
     !isPending && row.completedAt !== null && durationDeco !== null;
   if (hasCapturedDuration) {
+    const tokenRateDeco = completedTurnTokenRateDecoration(row);
     return makeTitle({
       segments: [segment("Worked for", { shimmer: false, accent: "subtle" })],
-      decorations: [durationDeco],
+      decorations:
+        tokenRateDeco === null ? [durationDeco] : [durationDeco, tokenRateDeco],
     });
   }
   return makeTitle({

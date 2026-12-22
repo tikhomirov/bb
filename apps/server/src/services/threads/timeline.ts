@@ -282,6 +282,7 @@ type ThreadTimelineBuildProfileStage =
   | "head-state"
   | "thread-view-projection"
   | "thread-view-rows"
+  | "token-usage-query"
   | "pagination-segmentation";
 
 interface ThreadTimelineBuildProfileStageTiming {
@@ -1558,6 +1559,17 @@ function buildThreadTimelineInternal(
   profile.eventRowCount = rawEventRows.length;
   profile.selectionStrategy = eventSelection.strategy;
   profile.decodedEventCount = decodedRawEvents.length;
+  const tokenUsageEvents = measureThreadTimelineStage(
+    profile,
+    "token-usage-query",
+    () =>
+      listStoredEventRows(db, {
+        afterSequence: eventSelection.ownedSequenceStart - 1,
+        beforeSequence: eventSelection.ownedSequenceEnd,
+        threadId: thread.id,
+        types: ["thread/tokenUsage/updated"],
+      }).map((row) => toThreadEventWithMeta(row)),
+  );
   const headState =
     options.page.kind === "latest"
       ? measureThreadTimelineStage(profile, "head-state", () => {
@@ -1648,6 +1660,7 @@ function buildThreadTimelineInternal(
           events: decodedEvents,
           options: timelineOptions,
           projection: eventProjection,
+          tokenUsageEvents,
         }),
     );
     const projection: TimelineProjection = {

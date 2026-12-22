@@ -394,6 +394,7 @@ function computeTimelineRowRenderSignature(row: ThreadTimelineViewRow): string {
         row.status,
         row.summaryCount,
         row.completedAt,
+        row.outputTokens ?? null,
         row.children ? timelineRowsSignature(row.children) : null,
       ]);
     case "work":

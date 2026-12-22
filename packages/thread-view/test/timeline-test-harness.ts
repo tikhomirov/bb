@@ -50,6 +50,7 @@ export interface RenderTimelineFixtureArgs {
   projectionOptions: Omit<BuildEventProjectionOptions, "threadName"> & {
     threadName?: string;
   };
+  tokenUsageEvents?: ThreadEventRow[];
   verbose?: boolean;
 }
 
@@ -1629,6 +1630,9 @@ export function renderTimelineFixture(
       includeNestedRows,
       omitSettledDelegationChildRows: false,
     },
+    tokenUsageEvents: args.tokenUsageEvents?.map((row) =>
+      decodeThreadEventRow(row),
+    ),
   });
   const rows = timeline.rows;
   const ownershipProjection =

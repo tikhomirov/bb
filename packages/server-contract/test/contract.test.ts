@@ -46,7 +46,7 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 50;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   {
@@ -277,6 +277,22 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
+      "A turn row carries summed output tokens only when the server found usage events for it inside the current window; absence means no usage data was loaded, and clients render the turn title without a token rate.",
+    fields: [
+      "threadTimelineResponseSchema.rows.outputTokens",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.outputTokens",
+    ],
+  },
+  {
+    reason:
+      "A tool row carries a provider item id only when the provider tied the tool call to one of its own items; absence means the call has no provider-side item to link back to.",
+    fields: [
+      "threadTimelineResponseSchema.rows.providerItemId",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.providerItemId",
+    ],
+  },
+  {
+    reason:
       "A generic operation row carries a reasoning id only when the provider tied the operation to a reasoning block; absence means there is no reasoning to link to.",
     fields: [
       "threadTimelineResponseSchema.rows.reasoningId",
@@ -477,9 +493,11 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "updateThreadRequestSchema.model",
       "updateThreadRequestSchema.sectionId",
       "updateThreadRequestSchema.parentThreadId",
+      "updateThreadRequestSchema.projectId",
       "updateThreadRequestSchema.reasoningLevel",
       "updateThreadRequestSchema.sessionOptions",
       "updateThreadRequestSchema.title",
+      "updateThreadRequestSchema.initialOpenCodePlan",
       "updateThreadRequestSchema.visibility",
       "updateThreadRequestSchema.parentNotifications",
     ],
@@ -578,6 +596,17 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadTimelineResponseSchema.contextWindowUsage.snapshot",
       "threadTimelineResponseSchema.contextWindowUsage.cost",
       "threadTimelineResponseSchema.contextWindowUsage.compactionOfferAt",
+    ],
+  },
+  {
+    reason:
+      "A context entry carries extra detail only when the provider snapshot reports it: character count, file path, MCP server, tool name, and provider item id; absence means the entry is a bare token count under its category.",
+    fields: [
+      "threadTimelineResponseSchema.contextWindowUsage.snapshot.categories.entries.chars",
+      "threadTimelineResponseSchema.contextWindowUsage.snapshot.categories.entries.filePath",
+      "threadTimelineResponseSchema.contextWindowUsage.snapshot.categories.entries.providerItemId",
+      "threadTimelineResponseSchema.contextWindowUsage.snapshot.categories.entries.server",
+      "threadTimelineResponseSchema.contextWindowUsage.snapshot.categories.entries.tool",
     ],
   },
   {

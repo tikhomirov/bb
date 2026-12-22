@@ -104,6 +104,7 @@ interface BuildThreadTimelineFromEventsArgs {
   events: ThreadEventWithMeta[];
   fold?: EventProjectionFold;
   options: ThreadTimelineFromEventsOptions;
+  tokenUsageEvents?: ThreadEventWithMeta[];
 }
 
 type ThreadTimelineProjectionOptions = Parameters<
@@ -1213,6 +1214,35 @@ function hasDelegationChildRows(
   return false;
 }
 
+function aggregateTurnOutputTokens(
+  tokenUsageEvents: readonly ThreadEventWithMeta[],
+): Map<string, number> {
+  const outputTokensByTurnId = new Map<string, number>();
+  for (const { event } of tokenUsageEvents) {
+    if (event.type !== "thread/tokenUsage/updated") continue;
+    if (event.scope.kind !== "turn") continue;
+    const outputTokens = event.tokenUsage.last.outputTokens;
+    if (!Number.isFinite(outputTokens) || outputTokens <= 0) continue;
+    outputTokensByTurnId.set(
+      event.scope.turnId,
+      (outputTokensByTurnId.get(event.scope.turnId) ?? 0) + outputTokens,
+    );
+  }
+  return outputTokensByTurnId;
+}
+
+function stampTurnOutputTokens(
+  rows: TimelineRow[],
+  outputTokensByTurnId: ReadonlyMap<string, number>,
+): TimelineRow[] {
+  if (outputTokensByTurnId.size === 0) return rows;
+  return rows.map((row) => {
+    if (row.kind !== "turn") return row;
+    const outputTokens = outputTokensByTurnId.get(row.turnId);
+    return outputTokens === undefined ? row : { ...row, outputTokens };
+  });
+}
+
 function buildTimelineRows(
   projection: EventProjection,
   options: BuildTimelineRowsOptions,
@@ -1282,18 +1312,21 @@ export function buildThreadTimelineFromProjection(
     .map((message) =>
       convertSteerMessage(message, ROOT_TIMELINE_ROW_ID_PREFIX),
     );
-  const rows = buildTimelineRows(
-    projection,
-    {
-      completedTurnDisplay: args.options.completedTurnDisplay,
-      includeNestedRows: args.options.includeNestedRows,
-      omitSettledDelegationChildRows:
-        args.options.omitSettledDelegationChildRows,
-      rowIdPrefix: ROOT_TIMELINE_ROW_ID_PREFIX,
-      summarizeShellCommands: args.options.summarizeShellCommands,
-      workspaceRoot: args.options.workspaceRoot,
-    },
-    steerRows.filter((row) => row.turnRequest.status !== "pending"),
+  const rows = stampTurnOutputTokens(
+    buildTimelineRows(
+      projection,
+      {
+        completedTurnDisplay: args.options.completedTurnDisplay,
+        includeNestedRows: args.options.includeNestedRows,
+        omitSettledDelegationChildRows:
+          args.options.omitSettledDelegationChildRows,
+        rowIdPrefix: ROOT_TIMELINE_ROW_ID_PREFIX,
+        summarizeShellCommands: args.options.summarizeShellCommands,
+        workspaceRoot: args.options.workspaceRoot,
+      },
+      steerRows.filter((row) => row.turnRequest.status !== "pending"),
+    ),
+    aggregateTurnOutputTokens(args.tokenUsageEvents ?? []),
   );
 
   return {

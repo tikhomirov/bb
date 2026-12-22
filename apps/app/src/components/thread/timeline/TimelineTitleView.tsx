@@ -312,6 +312,13 @@ function renderDecoration(
         />
       );
     }
+    case "token-rate": {
+      return (
+        <span key={index} className={cn(baseClass, "tabular-nums")}>
+          {decoration.tokensPerSecond.toFixed(1)} tok/s
+        </span>
+      );
+    }
     case "badge": {
       const badgeClass = badgeToneClass(decoration.tone);
       return (
