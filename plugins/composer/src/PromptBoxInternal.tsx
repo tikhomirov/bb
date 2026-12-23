@@ -492,6 +492,8 @@ const PROMPTBOX_INTERACTIVE_TARGET_SELECTOR = [
   "[role='button']",
   "[role='link']",
   "[role='menuitem']",
+  "[role='menuitemcheckbox']",
+  "[role='menuitemradio']",
   "[role='option']",
 ].join(",");
 
@@ -875,7 +877,7 @@ function revealPromptEditorSelection({
   }
 }
 
-function isPromptBoxChromeTarget(target: EventTarget | null): boolean {
+export function isPromptBoxChromeTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
 
   return target.closest(PROMPTBOX_INTERACTIVE_TARGET_SELECTOR) === null;
