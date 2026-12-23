@@ -325,6 +325,7 @@ interface TurnRowArgs extends RowBaseOverrideArgs {
   children?: TimelineRow[] | null;
   durationMs?: number | null;
   id?: string;
+  outputTokens?: number;
   seq?: number;
   sourceSeqEnd?: number;
   sourceSeqStart?: number;
@@ -1301,6 +1302,7 @@ export function turnRow({
   createdAt,
   durationMs = 4_000,
   id = DEFAULT_TURN_ROW_ID,
+  outputTokens,
   seq,
   sourceSeqEnd,
   sourceSeqStart = 10,
@@ -1327,6 +1329,7 @@ export function turnRow({
     status,
     summaryCount,
     completedAt: completedAtFromDuration(base.startedAt, durationMs),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
     children,
   };
 }

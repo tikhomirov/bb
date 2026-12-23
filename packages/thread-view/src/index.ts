@@ -9,6 +9,7 @@ export {
 export {
   buildTimelineActivityIntentTitles,
   buildTimelineRowTitle,
+  completedTurnTokenRate,
   findActiveLatestBundleId,
   findTimelineFrontierRow,
 } from "./timeline-row-title.js";

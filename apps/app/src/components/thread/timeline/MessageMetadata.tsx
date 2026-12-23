@@ -20,6 +20,7 @@ export type MessageMetadataProps = {
   messageSeq: number;
   createdAt: number;
   turnId: string | null;
+  tokenRate?: number | null;
 } & (
   | { role: "user"; initiator: "user" | "agent" | "system" }
   | { role: "assistant"; initiator?: never }
@@ -35,6 +36,7 @@ export const MessageMetadata = memo(function MessageMetadata({
   createdAt,
   turnId,
   initiator,
+  tokenRate,
 }: MessageMetadataProps & {
   placement: ExperimentalMessageMetadataPlacement;
 }) {
@@ -52,7 +54,15 @@ export const MessageMetadata = memo(function MessageMetadata({
   const contributions = slots.filter(
     (slot) => (slot.placement ?? "above") === placement,
   );
-  if (contributions.length === 0) return null;
+  const tokenRateLabel =
+    placement === "actionRow" &&
+    tokenRate !== undefined &&
+    tokenRate !== null &&
+    Number.isFinite(tokenRate) &&
+    tokenRate > 0
+      ? `${tokenRate.toFixed(1)} tok/s`
+      : null;
+  if (contributions.length === 0 && tokenRateLabel === null) return null;
   return (
     <div
       className={
@@ -88,6 +98,18 @@ export const MessageMetadata = memo(function MessageMetadata({
             </Suspense>
           </PluginSlotMount>
         ),
+      )}
+      {tokenRateLabel === null ? null : (
+        <div className="contents">
+          <span className="inline-flex items-center gap-1">
+            {contributions.length > 0 ? (
+              <span aria-hidden="true">·</span>
+            ) : null}
+            <span className="tabular-nums" data-message-token-rate="">
+              {tokenRateLabel}
+            </span>
+          </span>
+        </div>
       )}
     </div>
   );

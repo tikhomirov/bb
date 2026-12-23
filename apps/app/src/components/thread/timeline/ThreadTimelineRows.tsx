@@ -30,6 +30,7 @@ import {
   buildTimelineActivityIntentTitles,
   buildTimelineRowTitle,
   buildTimelineViewRows,
+  completedTurnTokenRate,
   createTimelineViewRowsCache,
   findActiveLatestBundleId,
   parseSentThreadMessage,
@@ -213,6 +214,7 @@ interface TimelineRendererStaticContextValue {
   resolveMentionLink: PromptMentionLinkResolver | undefined;
   resolveUserAttachmentImageSrc: UserAttachmentImageSrcResolver | undefined;
   threadId: string | undefined;
+  turnTokenRates: ReadonlyMap<string, number>;
 }
 
 interface TimelineTurnStateContextValue {
@@ -422,6 +424,22 @@ function buildTimelineRowTitleRenderState({
     kind: "row-title",
     title,
   };
+}
+
+function collectTurnTokenRates(
+  rows: readonly TimelineRow[],
+): ReadonlyMap<string, number> {
+  const rates = new Map<string, number>();
+  const visit = (items: readonly TimelineRow[]) => {
+    for (const row of items) {
+      if (row.kind !== "turn") continue;
+      const rate = completedTurnTokenRate(row);
+      if (rate !== null) rates.set(row.turnId, rate);
+      if (row.children !== null) visit(row.children);
+    }
+  };
+  visit(rows);
+  return rates;
 }
 
 function areTimelineRowViewPropsEqual(
@@ -860,6 +878,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
     projectId,
     resolveMentionLink,
     resolveUserAttachmentImageSrc,
+    turnTokenRates,
   } = useTimelineRendererStaticContext();
   const senderThreadMetadata = useSenderThreadMetadata(
     row.role === "user" ? row.senderThreadId : null,
@@ -926,6 +945,10 @@ const ConversationRowContent = memo(function ConversationRowContent({
     messageSeq: row.messageSeq,
     createdAt: row.startedAt,
     turnId: row.turnId,
+    tokenRate:
+      row.role === "assistant" && row.turnId !== null
+        ? (turnTokenRates.get(row.turnId) ?? null)
+        : null,
     ...(row.role === "user"
       ? { role: "user", initiator: row.initiator }
       : { role: "assistant" }),
@@ -2381,6 +2404,10 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
     () => getViewRows(props.timelineRows, { rollUpOpenStep }),
     [getViewRows, props.timelineRows, rollUpOpenStep],
   );
+  const turnTokenRates = useMemo(
+    () => collectTurnTokenRates(props.timelineRows),
+    [props.timelineRows],
+  );
   const latestActionableAssistantMessageId = useMemo(
     () => findLastActionableAssistantMessageId(rows),
     [rows],
@@ -2553,6 +2580,7 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
       resolveMentionLink: props.resolveMentionLink,
       resolveUserAttachmentImageSrc: props.resolveUserAttachmentImageSrc,
       threadId: props.threadId,
+      turnTokenRates,
     }),
     [
       getViewRows,
@@ -2568,6 +2596,7 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
       props.resolveMentionLink,
       props.resolveUserAttachmentImageSrc,
       props.threadId,
+      turnTokenRates,
     ],
   );
   const turnStateContextValue = useMemo<TimelineTurnStateContextValue>(

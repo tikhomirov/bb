@@ -45,6 +45,7 @@ interface TimelineTextFormatContext {
 const BASE_CLI_TITLE_OPTIONS = {
   summaryStyle: "bundle",
   workStyle: "default",
+  showTurnTokenRate: true,
 } satisfies BuildTimelineRowTitleOptions;
 
 function cliTitleOptions(

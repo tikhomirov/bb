@@ -136,6 +136,7 @@ export interface BuildTimelineRowTitleOptions {
   workStyle: "default" | "summary";
   isActiveLatestBundle?: boolean;
   rollUpIdleLabel?: string;
+  showTurnTokenRate?: boolean;
 }
 
 export interface TimelineActivityIntentTitle {
@@ -1621,9 +1622,13 @@ function mapWorkSummaryTitle(
   });
 }
 
-function completedTurnTokenRateDecoration(
-  row: TimelineViewTurnRow,
-): TimelineTitleDecoration | null {
+export function completedTurnTokenRate(
+  row: Pick<
+    TimelineViewTurnRow,
+    "status" | "startedAt" | "completedAt" | "outputTokens"
+  >,
+): number | null {
+  if (row.status === "pending") return null;
   const outputTokens = row.outputTokens;
   if (outputTokens === undefined || outputTokens <= 0) return null;
   if (row.completedAt === null) return null;
@@ -1631,10 +1636,21 @@ function completedTurnTokenRateDecoration(
   if (visibleDurationMs(durationMs) === null) return null;
   const tokensPerSecond = outputTokens / (durationMs / 1000);
   if (!Number.isFinite(tokensPerSecond) || tokensPerSecond <= 0) return null;
+  return tokensPerSecond;
+}
+
+function completedTurnTokenRateDecoration(
+  row: TimelineViewTurnRow,
+): TimelineTitleDecoration | null {
+  const tokensPerSecond = completedTurnTokenRate(row);
+  if (tokensPerSecond === null) return null;
   return { kind: "token-rate", tokensPerSecond };
 }
 
-function mapTurnTitle(row: TimelineViewTurnRow): TimelineTitle {
+function mapTurnTitle(
+  row: TimelineViewTurnRow,
+  options: BuildTimelineRowTitleOptions,
+): TimelineTitle {
   const isPending = row.status === "pending";
   const durationDeco = isPending
     ? durationDecoration(row.startedAt, row.completedAt, { em: true })
@@ -1642,7 +1658,10 @@ function mapTurnTitle(row: TimelineViewTurnRow): TimelineTitle {
   const hasCapturedDuration =
     !isPending && row.completedAt !== null && durationDeco !== null;
   if (hasCapturedDuration) {
-    const tokenRateDeco = completedTurnTokenRateDecoration(row);
+    const tokenRateDeco =
+      options.showTurnTokenRate === true
+        ? completedTurnTokenRateDecoration(row)
+        : null;
     return makeTitle({
       segments: [segment("Worked for", { shimmer: false, accent: "subtle" })],
       decorations:
@@ -1910,7 +1929,7 @@ export function buildTimelineRowTitle(
     case "step-summary":
       return mapWorkSummaryTitle(row, options);
     case "turn":
-      return mapTurnTitle(row);
+      return mapTurnTitle(row, options);
     default:
       return assertNever(row);
   }

@@ -4,6 +4,7 @@ import type { ThreadEventRow } from "@bb/domain";
 import {
   buildThreadTimelineFromEvents,
   buildTimelineRowTitle,
+  completedTurnTokenRate,
   formatThreadTimelineText,
   type BuildTimelineRowTitleOptions,
 } from "../src/index.js";
@@ -18,6 +19,11 @@ import type { TimelineViewTurnRow } from "../src/timeline-view.js";
 const TITLE_OPTIONS: BuildTimelineRowTitleOptions = {
   summaryStyle: "bundle",
   workStyle: "default",
+};
+
+const CLI_TITLE_OPTIONS: BuildTimelineRowTitleOptions = {
+  ...TITLE_OPTIONS,
+  showTurnTokenRate: true,
 };
 
 function turnRow(
@@ -81,10 +87,10 @@ function tokenUsageRow(args: {
 }
 
 describe("token rate for completed turns", () => {
-  it("adds a token-rate decoration to the captured-duration title", () => {
+  it("adds a token-rate decoration to the CLI captured-duration title", () => {
     const title = buildTimelineRowTitle(
       turnRow({ completedAt: 5_001, outputTokens: 779, startedAt: 1 }),
-      TITLE_OPTIONS,
+      CLI_TITLE_OPTIONS,
     );
 
     expect(title.decorations).toContainEqual({
@@ -94,8 +100,47 @@ describe("token rate for completed turns", () => {
     expect(title.plain).toBe("Worked for (5s) 155.8 tok/s");
   });
 
+  it("omits the token-rate decoration from the default UI title", () => {
+    const title = buildTimelineRowTitle(
+      turnRow({ completedAt: 5_001, outputTokens: 779, startedAt: 1 }),
+      TITLE_OPTIONS,
+    );
+
+    expect(title.plain).toBe("Worked for (5s)");
+    expect(
+      title.decorations.some((decoration) => decoration.kind === "token-rate"),
+    ).toBe(false);
+  });
+
+  it("computes the completed turn token rate", () => {
+    expect(
+      completedTurnTokenRate({
+        completedAt: 5_001,
+        outputTokens: 779,
+        startedAt: 1,
+        status: "completed",
+      }),
+    ).toBe(155.8);
+    expect(
+      completedTurnTokenRate({
+        completedAt: 1_001,
+        outputTokens: 779,
+        startedAt: 1,
+        status: "completed",
+      }),
+    ).toBeNull();
+    expect(
+      completedTurnTokenRate({
+        completedAt: null,
+        outputTokens: 779,
+        startedAt: 1,
+        status: "pending",
+      }),
+    ).toBeNull();
+  });
+
   it("keeps the title unchanged when the turn reports no output tokens", () => {
-    const title = buildTimelineRowTitle(turnRow({}), TITLE_OPTIONS);
+    const title = buildTimelineRowTitle(turnRow({}), CLI_TITLE_OPTIONS);
 
     expect(title.plain).toBe("Worked for (5s)");
     expect(
@@ -106,7 +151,7 @@ describe("token rate for completed turns", () => {
   it("omits the decoration when the turn duration is at or below 1 second", () => {
     const title = buildTimelineRowTitle(
       turnRow({ completedAt: 900, outputTokens: 779, startedAt: 1 }),
-      TITLE_OPTIONS,
+      CLI_TITLE_OPTIONS,
     );
 
     expect(title.plain).toBe("Worked for (899ms)");
@@ -118,7 +163,7 @@ describe("token rate for completed turns", () => {
   it("omits the decoration at exactly 1 second of duration", () => {
     const title = buildTimelineRowTitle(
       turnRow({ completedAt: 1_001, outputTokens: 779, startedAt: 1 }),
-      TITLE_OPTIONS,
+      CLI_TITLE_OPTIONS,
     );
 
     expect(
@@ -129,7 +174,7 @@ describe("token rate for completed turns", () => {
   it("adds the decoration just past 1 second of duration", () => {
     const title = buildTimelineRowTitle(
       turnRow({ completedAt: 1_002, outputTokens: 779, startedAt: 1 }),
-      TITLE_OPTIONS,
+      CLI_TITLE_OPTIONS,
     );
 
     expect(title.decorations).toContainEqual({
@@ -145,7 +190,7 @@ describe("token rate for completed turns", () => {
         outputTokens: 779,
         status: "pending",
       }),
-      TITLE_OPTIONS,
+      CLI_TITLE_OPTIONS,
     );
 
     expect(title.plain).toBe("Working");
