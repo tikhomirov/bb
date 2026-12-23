@@ -1351,6 +1351,7 @@ export function buildThreadTimelineFromProjection(
     ),
     contextWindowUsage: extractThreadContextWindowUsage(
       args.contextWindowEvents,
+      args.tokenUsageEvents,
     ),
     extensionStates: !args.options.isLatestPage
       ? {}

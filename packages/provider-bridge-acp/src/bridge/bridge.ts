@@ -53,7 +53,11 @@ import type {
 import { execPortableFile } from "@bb/process-utils";
 import {
   openCodeContextSnapshot,
+  openCodeCostEstimate,
   openCodeModelFilter,
+  openCodeModelPrices,
+  openCodeSessionUsage,
+  type OpenCodeModelPrice,
 } from "./opencode-desktop.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fs, readFileSync, statSync } from "node:fs";
@@ -464,21 +468,61 @@ function emitGrokContextWindow(session: AcpThreadSession, used: number): void {
   ]);
 }
 
-async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
+const OPEN_CODE_MODEL_PRICE_CACHE_MS = 5 * 60_000;
+let cachedOpenCodeModelPrices: {
+  key: string;
+  expiresAt: number;
+  prices: ReadonlyMap<string, OpenCodeModelPrice>;
+} | null = null;
+
+async function loadOpenCodeModelPrices(
+  session: AcpThreadSession,
+): Promise<ReadonlyMap<string, OpenCodeModelPrice>> {
   const { agent, envVars } = session.construction;
+  const key = JSON.stringify({
+    command: agent.command,
+    args: agent.args,
+    cwd: session.cwd,
+    envVars,
+  });
   if (
-    session.dialect.id !== "opencode" ||
-    agent.args.at(-1) !== "acp" ||
-    !supportsOpenCodeV2Api(session.capabilities?.agentInfo?.version)
-  )
-    return;
+    cachedOpenCodeModelPrices?.key === key &&
+    Date.now() < cachedOpenCodeModelPrices.expiresAt
+  ) {
+    return cachedOpenCodeModelPrices.prices;
+  }
+  try {
+    const { stdout } = await execPortableFile(
+      agent.command,
+      [...agent.args.slice(0, -1), "api", "model.list"],
+      {
+        cwd: session.cwd,
+        env: buildProviderCliEnv(envVars),
+        timeout: 3000,
+        maxBuffer: 2 * 1024 * 1024,
+      },
+    );
+    const prices = openCodeModelPrices(JSON.parse(stdout));
+    cachedOpenCodeModelPrices = {
+      key,
+      expiresAt: Date.now() + OPEN_CODE_MODEL_PRICE_CACHE_MS,
+      prices,
+    };
+    return prices;
+  } catch {
+    return new Map();
+  }
+}
+
+async function loadOpenCodeSessionUsage(session: AcpThreadSession) {
+  const { agent, envVars } = session.construction;
   try {
     const { stdout } = await execPortableFile(
       agent.command,
       [
         ...agent.args.slice(0, -1),
         "api",
-        "experimental.session.contextUsage",
+        "session.get",
         "--param",
         `sessionID=${session.providerThreadId}`,
       ],
@@ -489,23 +533,67 @@ async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
         maxBuffer: 2 * 1024 * 1024,
       },
     );
+    return openCodeSessionUsage(JSON.parse(stdout));
+  } catch {
+    return undefined;
+  }
+}
+
+async function reportOpenCodeContext(session: AcpThreadSession): Promise<void> {
+  const { agent, envVars } = session.construction;
+  if (
+    session.dialect.id !== "opencode" ||
+    agent.args.at(-1) !== "acp" ||
+    !supportsOpenCodeV2Api(session.capabilities?.agentInfo?.version)
+  )
+    return;
+  try {
+    const [contextUsageResult, sessionUsage] = await Promise.all([
+      execPortableFile(
+        agent.command,
+        [
+          ...agent.args.slice(0, -1),
+          "api",
+          "experimental.session.contextUsage",
+          "--param",
+          `sessionID=${session.providerThreadId}`,
+        ],
+        {
+          cwd: session.cwd,
+          env: buildProviderCliEnv(envVars),
+          timeout: 3000,
+          maxBuffer: 2 * 1024 * 1024,
+        },
+      ),
+      loadOpenCodeSessionUsage(session),
+    ]);
     const snapshot = openCodeContextSnapshot(
-      JSON.parse(stdout),
+      JSON.parse(contextUsageResult.stdout),
       session.providerThreadId,
       session.model.snapshot().usage?.size ?? null,
       session.skillCallDirectories,
     );
-    if (snapshot && !session.stopping)
-      sendThreadDeltas(session.bbThreadId, [
-        {
-          kind: "contextWindow",
-          used: snapshot.usedTokens,
-          size: snapshot.contextWindowTokens,
-          estimated: true,
-          snapshot,
-          attach: "open",
-        },
-      ]);
+    if (!snapshot || session.stopping) return;
+    const cost =
+      sessionUsage === undefined
+        ? undefined
+        : sessionUsage.cost !== null && sessionUsage.cost > 0
+          ? openCodeCostEstimate(sessionUsage)
+          : openCodeCostEstimate(
+              sessionUsage,
+              await loadOpenCodeModelPrices(session),
+            );
+    sendThreadDeltas(session.bbThreadId, [
+      {
+        kind: "contextWindow",
+        used: snapshot.usedTokens,
+        size: snapshot.contextWindowTokens,
+        estimated: true,
+        snapshot,
+        attach: "open",
+        ...(cost === undefined ? {} : { cost }),
+      },
+    ]);
   } catch {
     return;
   }
@@ -1375,8 +1463,8 @@ function watchDiscoveryConfigUpdates() {
             return;
           }
           if (
-            findAcpModelConfigOption(latestBySession.get(sessionId))?.options ===
-            undefined
+            findAcpModelConfigOption(latestBySession.get(sessionId))
+              ?.options === undefined
           ) {
             return;
           }
@@ -1624,8 +1712,8 @@ async function discoverAcpNativeModelSupport(args: {
               timeoutMs: Math.max(1, deadline - Date.now()),
             });
           if (
-            findAcpModelConfigOption(configState.configOptions)?.currentValue ===
-            target
+            findAcpModelConfigOption(configState.configOptions)
+              ?.currentValue === target
           ) {
             supportByModel.set(
               target,

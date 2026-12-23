@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { threadScope, type ContextSnapshot } from "@bb/domain";
 import type { ThreadEventWithMeta } from "../src/build-event-projection.js";
 import { extractThreadContextWindowUsage } from "../src/thread-context-window-usage.js";
+import type { ThreadEventTokenUsageBreakdown } from "@bb/domain";
 
 const snapshot: ContextSnapshot = {
   capturedAt: "2026-09-11T12:00:00.000Z",
@@ -45,6 +46,83 @@ const first = event(1, {
   usedTokens: 100,
   modelContextWindow: 1_000,
   snapshot,
+});
+
+function tokenUsageEvent(
+  seq: number,
+  last: Partial<ThreadEventTokenUsageBreakdown> & {
+    inputTokens: number;
+    cachedInputTokens: number;
+  },
+): ThreadEventWithMeta {
+  const breakdown: ThreadEventTokenUsageBreakdown = {
+    totalTokens:
+      last.totalTokens ??
+      last.inputTokens + last.cachedInputTokens + (last.outputTokens ?? 0),
+    inputTokens: last.inputTokens,
+    cachedInputTokens: last.cachedInputTokens,
+    outputTokens: last.outputTokens ?? 0,
+    reasoningOutputTokens: last.reasoningOutputTokens ?? 0,
+    ...(last.cacheReadInputTokens === undefined
+      ? {}
+      : { cacheReadInputTokens: last.cacheReadInputTokens }),
+    ...(last.cacheWriteInputTokens === undefined
+      ? {}
+      : { cacheWriteInputTokens: last.cacheWriteInputTokens }),
+  };
+  return {
+    meta: {
+      seq,
+      id: `token-event-${seq}`,
+      createdAt: Date.parse(snapshot.capturedAt),
+    },
+    event: {
+      type: "thread/tokenUsage/updated",
+      threadId: "thread-1",
+      providerThreadId: "session-1",
+      scope: threadScope(),
+      tokenUsage: {
+        total: breakdown,
+        last: breakdown,
+        modelContextWindow: 1_000,
+      },
+    },
+  };
+}
+
+describe("token cache hit rate", () => {
+  it("derives the cache hit rate from the latest root token usage event", () => {
+    const usage = extractThreadContextWindowUsage(
+      [first],
+      [
+        tokenUsageEvent(1, {
+          inputTokens: 100,
+          cachedInputTokens: 400,
+          cacheReadInputTokens: 400,
+          cacheWriteInputTokens: 0,
+        }),
+        tokenUsageEvent(2, {
+          inputTokens: 200,
+          cachedInputTokens: 800,
+          cacheReadInputTokens: 700,
+          cacheWriteInputTokens: 100,
+        }),
+      ],
+    );
+    expect(usage?.cacheHitRate).toBeCloseTo(0.7);
+  });
+
+  it("omits the cache hit rate when there is no token usage or no prompt tokens", () => {
+    expect(extractThreadContextWindowUsage([first])).not.toHaveProperty(
+      "cacheHitRate",
+    );
+    expect(
+      extractThreadContextWindowUsage(
+        [first],
+        [tokenUsageEvent(1, { inputTokens: 0, cachedInputTokens: 0 })],
+      ),
+    ).not.toHaveProperty("cacheHitRate");
+  });
 });
 
 describe("context snapshot projection", () => {

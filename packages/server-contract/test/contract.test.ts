@@ -591,10 +591,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Context snapshots are omitted when the latest measurement has no breakdown, session cost when the provider reports none, and the compaction offer time unless the compactExpiredCache experiment is on and the provider reported a prompt-cache lifetime for a context of at least 100k tokens.",
+      "Context snapshots are omitted when the latest measurement has no breakdown, cache hit rate when no token usage event reports cache tokens, session cost when the provider reports none, whether that cost is estimated only when it was estimated from model pricing, and the compaction offer time unless the compactExpiredCache experiment is on and the provider reported a prompt-cache lifetime for a context of at least 100k tokens.",
     fields: [
       "threadTimelineResponseSchema.contextWindowUsage.snapshot",
+      "threadTimelineResponseSchema.contextWindowUsage.cacheHitRate",
       "threadTimelineResponseSchema.contextWindowUsage.cost",
+      "threadTimelineResponseSchema.contextWindowUsage.cost.estimated",
       "threadTimelineResponseSchema.contextWindowUsage.compactionOfferAt",
     ],
   },

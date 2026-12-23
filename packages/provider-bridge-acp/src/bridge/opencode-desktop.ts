@@ -15,6 +15,7 @@ import {
   type ContextCategory,
   type ContextEntryMeta,
   type ContextSnapshot,
+  type ThreadUsageCost,
 } from "@bb/domain";
 
 const preferences = z.object({
@@ -37,7 +38,9 @@ interface OpenCodeModelPreferences {
   shown: Set<string>;
 }
 
-function modelPreferencesFromRow(row: unknown): OpenCodeModelPreferences | null {
+function modelPreferencesFromRow(
+  row: unknown,
+): OpenCodeModelPreferences | null {
   if (typeof row !== "object" || row === null) {
     return null;
   }
@@ -176,12 +179,120 @@ export function openCodeModelFilter(
   const legacy = readModelPreferencesFromDatabase(
     path.join(config, "ai.opencode.desktop", "drafts.sqlite"),
   );
-  return legacy === null
-    ? null
-    : (modelId) => !legacy.hidden.has(modelId);
+  return legacy === null ? null : (modelId) => !legacy.hidden.has(modelId);
 }
 
 const tokens = z.number().int().nonnegative();
+const openCodeSessionUsageSchema = z.object({
+  data: z.object({
+    cost: z.number().nonnegative().optional(),
+    model: z.object({
+      id: z.string().min(1),
+      providerID: z.string().min(1),
+    }),
+    tokens: z.object({
+      input: tokens,
+      output: tokens,
+      reasoning: tokens.optional(),
+      cache: z.object({
+        read: tokens,
+        write: tokens,
+      }),
+    }),
+  }),
+});
+
+const openCodeModelPriceSchema = z.object({
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cache: z.object({
+    read: z.number().nonnegative(),
+    write: z.number().nonnegative(),
+  }),
+});
+
+const openCodeModelListSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      providerID: z.string().min(1),
+      cost: z.array(openCodeModelPriceSchema).optional(),
+    }),
+  ),
+});
+
+export interface OpenCodeSessionUsage {
+  cost: number | null;
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+  model: { id: string; providerID: string };
+}
+
+export interface OpenCodeModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export function openCodeSessionUsage(
+  value: unknown,
+): OpenCodeSessionUsage | undefined {
+  const parsed = openCodeSessionUsageSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const { cost, model, tokens: usage } = parsed.data.data;
+  return {
+    cost: cost ?? null,
+    input: usage.input,
+    output: usage.output,
+    reasoning: usage.reasoning ?? 0,
+    cacheRead: usage.cache.read,
+    cacheWrite: usage.cache.write,
+    model,
+  };
+}
+
+export function openCodeModelPrices(
+  value: unknown,
+): ReadonlyMap<string, OpenCodeModelPrice> {
+  const parsed = openCodeModelListSchema.safeParse(value);
+  const prices = new Map<string, OpenCodeModelPrice>();
+  if (!parsed.success) return prices;
+  for (const entry of parsed.data.data) {
+    const price = entry.cost?.[0];
+    if (price === undefined) continue;
+    prices.set(`${entry.providerID}/${entry.id}`, {
+      input: price.input,
+      output: price.output,
+      cacheRead: price.cache.read,
+      cacheWrite: price.cache.write,
+    });
+  }
+  return prices;
+}
+
+export function openCodeCostEstimate(
+  usage: OpenCodeSessionUsage,
+  prices: ReadonlyMap<string, OpenCodeModelPrice> = new Map(),
+): ThreadUsageCost | undefined {
+  if (usage.cost !== null && usage.cost > 0) {
+    return { amount: usage.cost, currency: "USD" };
+  }
+  const price = prices.get(`${usage.model.providerID}/${usage.model.id}`);
+  if (price === undefined) return undefined;
+  const amount =
+    (usage.input * price.input +
+      (usage.output + usage.reasoning) * price.output +
+      usage.cacheRead * price.cacheRead +
+      usage.cacheWrite * price.cacheWrite) /
+    1_000_000;
+  if (!Number.isFinite(amount) || amount < 0) return undefined;
+  return { amount, currency: "USD", estimated: true };
+}
+
 const itemRef = z.object({
   kind: z.string().optional(),
   messageID: z.string().optional(),

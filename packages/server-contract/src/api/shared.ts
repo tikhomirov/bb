@@ -36,6 +36,7 @@ export const threadContextWindowUsageSchema = z.object({
   usedTokens: z.number(),
   modelContextWindow: z.number(),
   estimated: z.boolean(),
+  cacheHitRate: z.number().min(0).max(1).optional(),
   cost: threadUsageCostSchema.optional(),
   /**
    * When the composer starts offering to compact before the next send: the

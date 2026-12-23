@@ -59,6 +59,14 @@ export function ThreadContextWindowCard({
   const windowTokensLabel = formatCompactTokenCount(usage.modelContextWindow);
   const titleLabel = contextWindowTitle(usage.estimated);
   const costLabel = usage.cost ? formatUsageCost(usage.cost) : null;
+  const costName = usage.cost?.estimated ? "Estimated cost" : "Session cost";
+  const costTitle = usage.cost?.estimated
+    ? "Approximate cost from token usage and model pricing"
+    : undefined;
+  const cacheHitPercent =
+    usage.cacheHitRate !== undefined && Number.isFinite(usage.cacheHitRate)
+      ? Math.round(usage.cacheHitRate * 100)
+      : null;
 
   return (
     <div
@@ -137,14 +145,27 @@ export function ThreadContextWindowCard({
             <span className="wrap-anywhere text-right">{nextModelLabel}</span>
           </div>
         ) : null}
+        {cacheHitPercent !== null ? (
+          <div
+            className={cn(
+              "flex items-baseline justify-between gap-2 text-xs tabular-nums text-muted-foreground max-md:pointer-coarse:text-sm",
+              details && detailsExpanded && "order-3",
+            )}
+            title="Cache hit rate, last request"
+          >
+            <span>Cache hit rate</span>
+            <span>{cacheHitPercent}%</span>
+          </div>
+        ) : null}
         {costLabel ? (
           <div
             className={cn(
               "flex items-baseline justify-between gap-2 text-xs tabular-nums text-muted-foreground max-md:pointer-coarse:text-sm",
               details && detailsExpanded && "order-3",
             )}
+            title={costTitle}
           >
-            <span>Session cost</span>
+            <span>{costName}</span>
             <span>{costLabel}</span>
           </div>
         ) : null}
@@ -279,9 +300,7 @@ export function ThreadContextWindowIndicator({
         mobileTitle={titleLabel}
         className="w-auto overflow-visible border-0 bg-transparent p-0 shadow-none max-md:p-0"
       >
-        <ContextEntryActionsProvider
-          onClose={() => handleOpenChange(false)}
-        >
+        <ContextEntryActionsProvider onClose={() => handleOpenChange(false)}>
           <ThreadContextWindowCard
             usage={usage}
             nextModelLabel={nextModelLabel}

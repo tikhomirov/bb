@@ -5,7 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
   openCodeContextSnapshot,
+  openCodeCostEstimate,
   openCodeModelFilter,
+  openCodeModelPrices,
+  openCodeSessionUsage,
 } from "./opencode-desktop.js";
 
 function writeModelPreferences(
@@ -23,7 +26,9 @@ function writeModelPreferences(
       "CREATE TABLE state (name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (name, key))",
     );
     database
-      .prepare("INSERT INTO state (name, key, value, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO state (name, key, value, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run(
         "opencode.global.dat",
         "model",
@@ -140,10 +145,22 @@ describe("openCodeModelFilter", () => {
       writeModelPreferences(
         path.join(dataHome, "rune-opencode.stable", "opencode.sqlite"),
         [
-          { providerID: "opencode-go", modelID: "hy4-flash", visibility: "hide" },
+          {
+            providerID: "opencode-go",
+            modelID: "hy4-flash",
+            visibility: "hide",
+          },
           { providerID: "opencode-go", modelID: "kimi-k3", visibility: "show" },
-          { providerID: "openrouter", modelID: "z-ai/glm-5.3-free", visibility: "show" },
-          { providerID: "openai", modelID: "gpt-6.1-terra", visibility: "hide" },
+          {
+            providerID: "openrouter",
+            modelID: "z-ai/glm-5.3-free",
+            visibility: "show",
+          },
+          {
+            providerID: "openai",
+            modelID: "gpt-6.1-terra",
+            visibility: "hide",
+          },
         ],
       );
       const filter = openCodeModelFilter({
@@ -171,7 +188,11 @@ describe("openCodeModelFilter", () => {
       writeModelPreferences(
         path.join(configHome, "ai.opencode.desktop", "drafts.sqlite"),
         [
-          { providerID: "openai", modelID: "gpt-6.1-terra", visibility: "hide" },
+          {
+            providerID: "openai",
+            modelID: "gpt-6.1-terra",
+            visibility: "hide",
+          },
           { providerID: "openai", modelID: "gpt-6-luna", visibility: "show" },
         ],
       );
@@ -203,5 +224,64 @@ describe("openCodeModelFilter", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("openCodeCostEstimate", () => {
+  const session = {
+    data: {
+      model: { id: "deepseek-v4.1-flash", providerID: "opencode-go" },
+      cost: 0,
+      tokens: {
+        input: 1_000_000,
+        output: 100_000,
+        reasoning: 50_000,
+        cache: { read: 2_000_000, write: 500_000 },
+      },
+    },
+  };
+  const modelList = {
+    data: [
+      {
+        id: "deepseek-v4.1-flash",
+        providerID: "opencode-go",
+        cost: [
+          {
+            input: 0.15,
+            output: 0.6,
+            cache: { read: 0.003, write: 0.05 },
+          },
+        ],
+      },
+    ],
+  };
+
+  it("estimates session cost from token totals and model pricing", () => {
+    const usage = openCodeSessionUsage(session);
+    expect(usage).toBeDefined();
+    const estimate = openCodeCostEstimate(
+      usage!,
+      openCodeModelPrices(modelList),
+    );
+    expect(estimate?.currency).toBe("USD");
+    expect(estimate?.estimated).toBe(true);
+    expect(estimate?.amount).toBeCloseTo(0.271);
+  });
+
+  it("uses a provider-reported cost without marking it estimated", () => {
+    const usage = openCodeSessionUsage({
+      ...session,
+      data: { ...session.data, cost: 1.25 },
+    });
+    expect(openCodeCostEstimate(usage!)).toEqual({
+      amount: 1.25,
+      currency: "USD",
+    });
+  });
+
+  it("returns no estimate when the model has no pricing", () => {
+    const usage = openCodeSessionUsage(session);
+    expect(openCodeCostEstimate(usage!, new Map())).toBeUndefined();
+    expect(openCodeSessionUsage({ data: {} })).toBeUndefined();
   });
 });

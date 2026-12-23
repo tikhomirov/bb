@@ -1,6 +1,7 @@
 import {
   getLatestCompletedThreadContextClearSequence,
   getLatestModelFallbackRowSinceTurnRequest,
+  getLatestTokenUsageRow,
   listContextWindowUsageRows,
   listLatestThreadStateEventRowsByKinds,
   listOpenTurnInputAcceptedRowsByThreadIds,
@@ -130,14 +131,20 @@ export function readThreadContextWindowUsage(
       atOrBeforeSequence: args.atOrBeforeSequence,
       threadId: args.threadId,
     }) ?? 0;
+  const contextEvents = decodeRows(
+    db,
+    listContextWindowUsageRows(db, {
+      threadId: args.threadId,
+      sequenceStart,
+    }),
+  );
+  const tokenUsageRow = getLatestTokenUsageRow(db, {
+    threadId: args.threadId,
+    sequenceStart,
+  });
   const usage = extractThreadContextWindowUsage(
-    decodeRows(
-      db,
-      listContextWindowUsageRows(db, {
-        threadId: args.threadId,
-        sequenceStart,
-      }),
-    ),
+    contextEvents,
+    tokenUsageRow === null ? [] : decodeRows(db, [tokenUsageRow]),
   );
   return usage === null
     ? null
