@@ -29,6 +29,11 @@ Lints, tests and CI enforce most conventions; their failure messages say what to
 - Run builds, typechecks, and tests through Turbo so dependencies build first: `pnpm exec turbo run <task> --filter=<package name>` (add `-- <paths>` for specific test files). Lint with `pnpm exec oxlint <paths>`, format with `pnpm exec oxfmt <paths>`, and run `node scripts/check-repo-rules.mjs`.
 - Test plausible failure modes; skip trivial getters/setters and framework wiring.
 
+## Fork Workflow
+
+- The fork keeps one working branch, `tikhomirov-bb-version`; `main` tracks `upstream/main` (`get-bb/bb`). Pull upstream changes into `main`, then merge `main` into `tikhomirov-bb-version`. Feature markers are tags `features/*`.
+- After every update of application code in `tikhomirov-bb-version` (merge, pull, cherry-pick), rebuild the packaged desktop app before handing off. The running app is `apps/desktop/release/linux-unpacked/bb` (the `dev.bb.desktop` shortcut); it does not hot-reload. Run `pnpm exec turbo run build --filter=@bb/desktop`, then `cd apps/desktop && pnpm run package:linux` with bb closed (packaging replaces `release/linux-unpacked`). Run the rebuild detached (`nohup`) so a session restart cannot leave a partial package behind.
+
 ## Issues, Pull Requests, And Operations
 
 - End every agent-created issue and PR body with `> AGENT GENERATED`; use `.github/PULL_REQUEST_TEMPLATE.md` for PRs.
