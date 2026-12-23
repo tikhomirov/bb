@@ -245,6 +245,7 @@ function createFakeRuntime(): AgentRuntime {
     getProviderSession: vi.fn(() => null),
     reapIdleProviderSessions: vi.fn(async () => ({ reapedSessions: [] })),
     hasThread: vi.fn(() => false),
+    threadRuntimeNeedsRefresh: vi.fn(() => false),
     getLiveThreadIds: vi.fn(() => []),
     hasOpenBackgroundWork: vi.fn(() => false),
     listOpenBackgroundWork: vi.fn(() => []),

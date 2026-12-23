@@ -220,6 +220,7 @@ function createFakeRuntime() {
       async () => ({ reapedSessions: [] }),
     ),
     hasThread: (threadId) => activeTurnsByThreadId.has(threadId),
+    threadRuntimeNeedsRefresh: () => false,
     getLiveThreadIds: () => [
       ...new Set([
         ...activeTurnsByThreadId.keys(),

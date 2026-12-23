@@ -790,6 +790,80 @@ describe("thread command dispatch", () => {
     expect(harness.runtimeState.ranTurnInput?.[0]?.type).toBe("localFile");
   });
 
+  it("reconfigures a live thread runtime when plugin dynamic tools change", async () => {
+    const harness = createHarness({
+      workspacePath: "/tmp/env-refresh-dynamic-tools",
+    });
+    const threadId = "thread-refresh-dynamic-tools";
+    const providerThreadId = "provider-refresh-dynamic-tools";
+    harness.threadControls.setProviderSession(threadId, {
+      providerId: "fake",
+      providerThreadId,
+    });
+    const dynamicTools: NonNullable<
+      Extract<HostDaemonCommand, { type: "turn.submit" }>["resumeContext"]["dynamicTools"]
+    > = [
+      {
+        name: "aks_spawn_worker",
+        description: "Spawn an AKS worker",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ];
+    const command: Extract<HostDaemonCommand, { type: "turn.submit" }> = {
+      bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+      type: "turn.submit",
+      environmentId: "env-refresh-dynamic-tools",
+      threadId,
+      requestId: nextClientRequestId(),
+      input: [textPromptInput("use orchestrator tools")],
+      options: {
+        model: "gpt-5",
+        serviceTier: "default",
+        reasoningLevel: "medium",
+        providerOptions: {},
+        permissionMode: "full",
+        permissionScope: "full",
+        approvalReviewer: null,
+        permissionEscalation: null,
+      },
+      resumeContext: {
+        bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+        workspaceContext: {
+          workspacePath: "/tmp/env-refresh-dynamic-tools",
+        },
+        projectId: "project-refresh-dynamic-tools",
+        providerId: "fake",
+        providerThreadId,
+        providerThreadPrompted: true,
+        instructions: "Be an AKS orchestrator.",
+        additionalWorkspaceFolders: [],
+        dynamicTools,
+        mcpServers: [],
+        contributedEnv: [],
+        injectedSkillSources: [],
+        instructionMode: "append",
+      },
+      target: { mode: "start" },
+    };
+
+    harness.runtimeState.runtimeConfigNeedsRefresh = true;
+    await dispatchCommand(command, harness.dispatchOptions());
+    expect(harness.runtimeState.resumeThreadCount).toBe(1);
+    expect(harness.runtimeState.resumedThreadId).toBe(threadId);
+    expect(harness.runtimeState.resumedProviderThreadId).toBe(providerThreadId);
+    expect(harness.runtimeState.resumedDynamicTools).toEqual(dynamicTools);
+    expect(harness.runtimeState.ranTurnClientRequestId).toBe(command.requestId);
+
+    harness.threadControls.endActiveTurn(threadId);
+    harness.runtimeState.runtimeConfigNeedsRefresh = false;
+    const nextCommand = { ...command, requestId: nextClientRequestId() };
+    await dispatchCommand(nextCommand, harness.dispatchOptions());
+    expect(harness.runtimeState.resumeThreadCount).toBe(1);
+    expect(harness.runtimeState.ranTurnClientRequestId).toBe(
+      nextCommand.requestId,
+    );
+  });
+
   it("leaves runtime-readable attachment paths unstaged", async () => {
     const threadStorageRootPath = await makeTempDir("bb-no-stage-attachments-");
     const harness = createHarness();

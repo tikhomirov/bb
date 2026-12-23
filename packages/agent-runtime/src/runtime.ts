@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   normalizeProviderThreadNameEvent,
@@ -2936,6 +2937,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     hasThread(threadId) {
       return threadIdentityRegistry.getProviderSession(threadId) !== null;
+    },
+
+    threadRuntimeNeedsRefresh({ threadId, dynamicTools, mcpServers }) {
+      const current = threadRuntimeConfigs.get(threadId);
+      if (current === undefined) return true;
+      return (
+        !isDeepStrictEqual(current.dynamicTools ?? [], dynamicTools ?? []) ||
+        !isDeepStrictEqual(current.mcpServers, mcpServers ?? [])
+      );
     },
 
     getLiveThreadIds() {

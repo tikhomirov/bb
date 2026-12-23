@@ -345,6 +345,69 @@ describe("createAgentRuntime command contracts", () => {
     }
   });
 
+  it("detects when a live thread runtime needs refreshed dynamic tools or MCP servers", async () => {
+    const { runtime } = createContractRuntime();
+    const mcpServers: AgentRuntimeMcpServer[] = [
+      {
+        name: "bb",
+        url: "http://127.0.0.1:4100/api/v1/plugins/gateway/http/mcp",
+        headers: { "x-gateway-token": "token-1" },
+        source: { plugin: "gateway" },
+      },
+    ];
+    const dynamicTools = [
+      { name: "own", description: "Own.", inputSchema: {} },
+    ];
+
+    try {
+      expect(
+        runtime.threadRuntimeNeedsRefresh({
+          threadId: "t-refresh-missing",
+          dynamicTools,
+          mcpServers,
+        }),
+      ).toBe(true);
+      await runtime.startThread({
+        environmentId: "env-1",
+        threadId: "t-refresh",
+        projectId: "p1",
+        providerId: "fake",
+        options: fullRuntimeOptions,
+        dynamicTools,
+        mcpServers,
+      });
+
+      expect(
+        runtime.threadRuntimeNeedsRefresh({
+          threadId: "t-refresh",
+          dynamicTools,
+          mcpServers,
+        }),
+      ).toBe(false);
+      expect(
+        runtime.threadRuntimeNeedsRefresh({
+          threadId: "t-refresh",
+          dynamicTools: [
+            ...dynamicTools,
+            { name: "extra", description: "Extra.", inputSchema: {} },
+          ],
+          mcpServers,
+        }),
+      ).toBe(true);
+      expect(
+        runtime.threadRuntimeNeedsRefresh({
+          threadId: "t-refresh",
+          dynamicTools,
+          mcpServers: [
+            { ...mcpServers[0]!, headers: { "x-gateway-token": "token-2" } },
+          ],
+        }),
+      ).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("lets a plugin route's MCP server reach the server as its owner, by reference, only on a machine that shares the server's data dir", async () => {
     const mcpServers: AgentRuntimeMcpServer[] = [
       {

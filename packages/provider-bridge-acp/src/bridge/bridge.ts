@@ -2674,6 +2674,7 @@ async function startAgentSession(
   const bbThreadId = params.threadId;
 
   const existing = sessionsByBbThreadId.get(bbThreadId);
+  const previousInstructions = existing?.construction.instructions;
   if (existing) {
     await stopSession(existing);
   }
@@ -3019,6 +3020,17 @@ async function startAgentSession(
           undefined;
       if (!instructionsStillPending) {
         session.pendingInstructions = undefined;
+        if (
+          request.kind === "resume" &&
+          previousInstructions !== undefined &&
+          params.instructions !== undefined &&
+          params.instructions !== previousInstructions
+        ) {
+          session.construction = {
+            ...session.construction,
+            instructions: previousInstructions,
+          };
+        }
       }
       await selectAcpNativeModel({
         session,
@@ -4734,6 +4746,17 @@ async function handleRequest(
         "turn",
       );
       session = reconciled instanceof Promise ? await reconciled : reconciled;
+      const nextInstructions = params.options.instructions;
+      if (
+        nextInstructions !== undefined &&
+        nextInstructions !== session.construction.instructions
+      ) {
+        session.construction = {
+          ...session.construction,
+          instructions: nextInstructions,
+        };
+        session.pendingInstructions = nextInstructions;
+      }
       if (params.options.sessionOptions !== undefined) {
         try {
           await applySessionOptionSelections(

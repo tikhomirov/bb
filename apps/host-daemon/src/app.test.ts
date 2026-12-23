@@ -340,6 +340,9 @@ function createFakeRuntime(): AgentRuntime {
     hasThread() {
       return false;
     },
+    threadRuntimeNeedsRefresh() {
+      return false;
+    },
     getLiveThreadIds() {
       return [];
     },

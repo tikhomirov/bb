@@ -431,6 +431,12 @@ export interface AgentRuntime {
 
   hasThread(threadId: string): boolean;
 
+  threadRuntimeNeedsRefresh(args: {
+    threadId: string;
+    dynamicTools?: readonly DynamicTool[];
+    mcpServers?: readonly AgentRuntimeMcpServer[];
+  }): boolean;
+
   getLiveThreadIds(): string[];
 
   hasOpenBackgroundWork(): boolean;
