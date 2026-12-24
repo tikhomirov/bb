@@ -7367,6 +7367,65 @@ describe("acp bridge: busy agents, restored sessions and stop reasons", () => {
     ]);
   });
 
+  it("injects updated instructions on the next turn when they change", async () => {
+    const promptLog = join(workspaceDir, "prompts-instructions-update.log");
+    const envVars = {
+      FAKE_ACP_PROMPT_LOG: promptLog,
+    };
+    const first = await startThread({ envVars, instructions: "Be terse." });
+    await completeTurnWith(
+      first.providerThreadId,
+      "first",
+      executionOptions({}),
+    );
+    await completeTurnWith(
+      first.providerThreadId,
+      "second",
+      executionOptions({ instructions: "Be verbose." }),
+    );
+
+    expect(loggedPrompts(promptLog)).toEqual([
+      "<system_instructions>\nBe terse.\n</system_instructions>\nfirst",
+      "<system_instructions>\nBe verbose.\n</system_instructions>\nsecond",
+    ]);
+  });
+
+  it("injects changed instructions after resuming a live session with updated configuration", async () => {
+    const promptLog = join(workspaceDir, "prompts-resume-instructions.log");
+    const envVars = {
+      FAKE_ACP_LOAD_SESSION: "1",
+      FAKE_ACP_PROMPT_LOG: promptLog,
+    };
+    const first = await startThread({ envVars, instructions: "Be terse." });
+    await completeTurnWith(
+      first.providerThreadId,
+      "first",
+      executionOptions({}),
+    );
+
+    const resumeId = sendRequest("thread/resume", {
+      threadId: first.bbThreadId,
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        instructions: "Be verbose.",
+        providerOptions: { acpLaunchSpec: acpLaunchSpec({ envVars }) },
+      }),
+      providerThreadId: first.providerThreadId,
+    });
+    expect((await waitForResponse(resumeId)).error).toBeUndefined();
+    await completeTurnWith(
+      first.providerThreadId,
+      "second",
+      executionOptions({ instructions: "Be verbose." }),
+    );
+
+    expect(loggedPrompts(promptLog)).toEqual([
+      "<system_instructions>\nBe terse.\n</system_instructions>\nfirst",
+      "<system_instructions>\nBe verbose.\n</system_instructions>\nsecond",
+    ]);
+  });
+
   it("sends the instructions again when the agent could not restore the session", async () => {
     const promptLog = join(workspaceDir, "prompts.log");
     const envVars = { FAKE_ACP_PROMPT_LOG: promptLog };

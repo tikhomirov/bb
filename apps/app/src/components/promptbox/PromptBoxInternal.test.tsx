@@ -30,6 +30,7 @@ import {
   type ComponentType,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   act,
   cleanup,
@@ -667,6 +668,44 @@ describe("suppressPromptEditorAnchorActivation", () => {
     expect(window.getSelection()?.toString()).toBe("tain");
     expect(editor.getText()).toBe("Retained draft");
     outside.remove();
+  });
+});
+
+describe("ComposerBox promptbox chrome mouse handling", () => {
+  it("does not steal focus from a plugin menu rendered in a portal", async () => {
+    function PortalMenuAction() {
+      return createPortal(
+        <div role="menuitemradio" tabIndex={-1} data-testid="portal-menu-item">
+          orchestrator
+        </div>,
+        document.body,
+      );
+    }
+    setPluginSlotRegistrations(
+      "portal-menu",
+      pluginRegistrationSet([
+        {
+          id: "portal-menu",
+          actions: [{ id: "portal-menu", component: PortalMenuAction }],
+        },
+      ]),
+    );
+    renderPromptBox("draft");
+    await waitForPromptFocus();
+    const portalItem = await screen.findByTestId("portal-menu-item");
+    const form = document.querySelector<HTMLFormElement>("[data-promptbox]");
+    if (!form) throw new Error("PromptBox form is missing");
+    expect(form.contains(portalItem)).toBe(false);
+
+    portalItem.focus();
+    const mouseDownAllowed = fireEvent.mouseDown(portalItem, { button: 0 });
+    expect(mouseDownAllowed).toBe(true);
+    expect(document.activeElement).toBe(portalItem);
+
+    const editor = getPromptEditorElement();
+    const chromeMouseDownAllowed = fireEvent.mouseDown(form, { button: 0 });
+    expect(chromeMouseDownAllowed).toBe(false);
+    expect(document.activeElement).toBe(editor);
   });
 });
 

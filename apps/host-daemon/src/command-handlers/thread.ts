@@ -205,7 +205,16 @@ async function resumeThreadRuntimeIfMissing(
   const { command, entry, options } = args;
   const { resumeContext } = command;
   if (entry.runtime.hasThread(command.threadId)) {
-    return;
+    if (
+      entry.runtime.getActiveTurnId(command.threadId) !== null ||
+      !entry.runtime.threadRuntimeNeedsRefresh({
+        threadId: command.threadId,
+        dynamicTools: resumeContext.dynamicTools,
+        mcpServers: resumeContext.mcpServers,
+      })
+    ) {
+      return;
+    }
   }
   if (!resumeContext.providerThreadId) {
     throw new CommandDispatchError(

@@ -98,9 +98,12 @@ interface FakeRuntimeState {
   ranTurnWriteRoots: readonly string[] | undefined;
   renamedTitle: string | undefined;
   resumedBridgeLaunch: AgentRuntimeBridgeLaunch | undefined;
+  resumedDynamicTools: Parameters<AgentRuntime["resumeThread"]>[0]["dynamicTools"];
   resumedEnvironmentId: string | undefined;
   resumedProviderThreadId: string | undefined;
   resumedThreadId: string | undefined;
+  resumeThreadCount: number;
+  runtimeConfigNeedsRefresh: boolean;
   runningProviders: string[];
   shutdownCount: number;
   startedDynamicTools: DynamicTool[] | undefined;
@@ -182,9 +185,12 @@ export function createFakeRuntime() {
     ranTurnWriteRoots: undefined,
     renamedTitle: undefined,
     resumedBridgeLaunch: undefined,
+    resumedDynamicTools: undefined,
     resumedEnvironmentId: undefined,
     resumedProviderThreadId: undefined,
     resumedThreadId: undefined,
+    resumeThreadCount: 0,
+    runtimeConfigNeedsRefresh: false,
     runningProviders: [],
     shutdownCount: 0,
     startedDynamicTools: undefined,
@@ -258,10 +264,13 @@ export function createFakeRuntime() {
     async discardThreadRewind() {},
     async resumeThread(args) {
       state.resumedBridgeLaunch = args.bridgeLaunch;
+      state.resumedDynamicTools = args.dynamicTools;
       state.resumedEnvironmentId = args.environmentId;
       state.resumedThreadId = args.threadId;
       state.resumedProviderThreadId = args.providerThreadId;
       state.resumedMcpServers = args.mcpServers;
+      state.resumeThreadCount += 1;
+      state.runtimeConfigNeedsRefresh = false;
       const providerThreadId =
         args.providerThreadId ?? `provider-${args.threadId}`;
       providerSessionsByThreadId.set(args.threadId, {
@@ -336,6 +345,9 @@ export function createFakeRuntime() {
     },
     hasThread(threadId) {
       return providerSessionsByThreadId.has(threadId);
+    },
+    threadRuntimeNeedsRefresh() {
+      return state.runtimeConfigNeedsRefresh;
     },
     getLiveThreadIds() {
       return [...activeTurnsByThreadId.keys()];
