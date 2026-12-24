@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ComposerMention } from "@get-bb/plugin-sdk/app";
 import {
   arePromptEditorValuesEqual,
+  isPromptBoxChromeTarget,
   suppressPromptEditorAnchorActivation,
 } from "./PromptBoxInternal";
 
@@ -118,5 +119,25 @@ describe("arePromptEditorValuesEqual", () => {
         { text: "Alice", mentions: [reordered] },
       ),
     ).toBe(true);
+  });
+});
+
+describe("isPromptBoxChromeTarget", () => {
+  it("treats portaled menu radio and checkbox items as interactive targets", () => {
+    for (const role of ["menuitem", "menuitemradio", "menuitemcheckbox", "option"]) {
+      const item = document.createElement("div");
+      item.setAttribute("role", role);
+      const label = document.createElement("span");
+      label.textContent = role;
+      item.append(label);
+      document.body.append(item);
+      try {
+        expect(isPromptBoxChromeTarget(label)).toBe(false);
+        expect(isPromptBoxChromeTarget(item)).toBe(false);
+      } finally {
+        item.remove();
+      }
+    }
+    expect(isPromptBoxChromeTarget(document.createElement("div"))).toBe(true);
   });
 });

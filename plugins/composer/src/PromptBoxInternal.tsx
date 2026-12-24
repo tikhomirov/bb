@@ -877,7 +877,7 @@ function revealPromptEditorSelection({
   }
 }
 
-function isPromptBoxChromeTarget(target: EventTarget | null): boolean {
+export function isPromptBoxChromeTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
 
   return target.closest(PROMPTBOX_INTERACTIVE_TARGET_SELECTOR) === null;
