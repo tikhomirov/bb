@@ -2199,6 +2199,28 @@ describe("buildThreadTimelineFromEvents", () => {
     ]);
   });
 
+  it("shows structured unknown provider errors with a generic title and full message in the body", () => {
+    const longMessage =
+      "There's an issue with the selected model (opus-4.7). It may not exist or you may not have access to it. Run --model to pick a different model.";
+    const rows = buildTimelineRows([
+      turnStartedEvent({ seq: 1 }),
+      providerErrorEvent({
+        detail: longMessage,
+        errorInfo: { category: "unknown", providerCode: null, httpStatusCode: null },
+        seq: 2,
+      }),
+    ]);
+
+    expect(collectSystemRows(rows)).toEqual([
+      expect.objectContaining({
+        systemKind: "error",
+        status: "error",
+        title: "Provider error",
+        detail: longMessage,
+      }),
+    ]);
+  });
+
   it("renders provider turn watchdog diagnostics as an error operation row", () => {
     const rows = buildTimelineRows([
       systemProviderTurnWatchdogEvent({ seq: 1 }),

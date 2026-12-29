@@ -374,19 +374,38 @@ function isHumanOriginResult(message: ClaudeResultMessage): boolean {
 }
 
 function isClaudeResultFailure(message: ClaudeResultMessage): boolean {
+  if (message.is_error === true) {
+    const hasNonErrorSubtype = !message.subtype.startsWith("error");
+    const hasNoErrors = (message.errors ?? []).length === 0;
+    const hasNonEmptyResult =
+      typeof message.result === "string" && message.result.length > 0;
+    const noHttpErrorStatus = message.api_error_status == null;
+    if (
+      hasNonErrorSubtype &&
+      hasNoErrors &&
+      hasNonEmptyResult &&
+      noHttpErrorStatus
+    ) {
+      return false;
+    }
+  }
   return message.is_error === true || message.subtype.startsWith("error");
 }
 
 function getClaudeResultErrorDetail(message: ClaudeResultMessage): string {
-  if (message.is_error && typeof message.result === "string") {
-    return message.result;
-  }
-
   const errors = (message.errors ?? [])
     .map((error) => error.trim())
     .filter((error) => error.length > 0);
   if (errors.length > 0) {
     return errors.join("\n");
+  }
+
+  if (
+    message.subtype.startsWith("error") &&
+    message.is_error &&
+    typeof message.result === "string"
+  ) {
+    return message.result;
   }
 
   return (

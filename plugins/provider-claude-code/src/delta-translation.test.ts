@@ -1953,6 +1953,58 @@ describe("claude error translation", () => {
     );
   });
 
+  it("does not treat is_error with a normal final answer as a provider failure", () => {
+    const harness = createClaudeDeltaHarness();
+
+    harness.acceptInput("creq_23456789af");
+    harness.translate({
+      type: "user",
+      uuid: "user-message-1",
+      message: { role: "user", content: "Start" },
+      session_id: "sess-1",
+    });
+
+    const events = harness.translate({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Verdict: everything passes.",
+      session_id: "sess-1",
+      usage: {},
+      modelUsage: {},
+    });
+
+    const completion = events.find((event) => event.type === "turn/completed");
+    expect(completion).toMatchObject({ status: "completed" });
+    expect(providerErrors(events)).toHaveLength(0);
+  });
+
+  it("still treats is_error with an API error status as a provider failure", () => {
+    const harness = createClaudeDeltaHarness();
+
+    harness.acceptInput("creq_23456789af");
+    harness.translate({
+      type: "user",
+      uuid: "user-message-1",
+      message: { role: "user", content: "Start" },
+      session_id: "sess-1",
+    });
+
+    const events = harness.translate({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 503,
+      result: "API Error: 503",
+      session_id: "sess-1",
+      usage: {},
+      modelUsage: {},
+    });
+
+    const completion = events.find((event) => event.type === "turn/completed");
+    expect(completion).toMatchObject({ status: "failed" });
+  });
+
   it("maps Claude result error subtypes to provider error info", () => {
     const harness = createClaudeDeltaHarness();
 
