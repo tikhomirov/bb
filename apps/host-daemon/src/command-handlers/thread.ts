@@ -203,19 +203,27 @@ async function resumeThreadRuntimeIfMissing(
   args: ResumeThreadRuntimeIfMissingArgs,
 ): Promise<void> {
   const { command, entry, options } = args;
-  const { resumeContext } = command;
   if (entry.runtime.hasThread(command.threadId)) {
     if (
       entry.runtime.getActiveTurnId(command.threadId) !== null ||
       !entry.runtime.threadRuntimeNeedsRefresh({
         threadId: command.threadId,
-        dynamicTools: resumeContext.dynamicTools,
-        mcpServers: resumeContext.mcpServers,
+        instructionMode: command.resumeContext.instructionMode,
+        dynamicTools: command.resumeContext.dynamicTools,
+        mcpServers: command.resumeContext.mcpServers,
       })
     ) {
       return;
     }
   }
+  await resumeThreadRuntime({ command, entry, options });
+}
+
+async function resumeThreadRuntime(
+  args: ResumeThreadRuntimeIfMissingArgs,
+): Promise<void> {
+  const { command, entry, options } = args;
+  const { resumeContext } = command;
   if (!resumeContext.providerThreadId) {
     throw new CommandDispatchError(
       "unknown_thread_runtime",

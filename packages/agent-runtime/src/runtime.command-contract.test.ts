@@ -345,7 +345,7 @@ describe("createAgentRuntime command contracts", () => {
     }
   });
 
-  it("detects when a live thread runtime needs refreshed dynamic tools or MCP servers", async () => {
+  it("detects when a live thread runtime needs refreshed instructions, dynamic tools, or MCP servers", async () => {
     const { runtime } = createContractRuntime();
     const mcpServers: AgentRuntimeMcpServer[] = [
       {
@@ -363,6 +363,7 @@ describe("createAgentRuntime command contracts", () => {
       expect(
         runtime.threadRuntimeNeedsRefresh({
           threadId: "t-refresh-missing",
+          instructionMode: "append",
           dynamicTools,
           mcpServers,
         }),
@@ -380,6 +381,7 @@ describe("createAgentRuntime command contracts", () => {
       expect(
         runtime.threadRuntimeNeedsRefresh({
           threadId: "t-refresh",
+          instructionMode: "append",
           dynamicTools,
           mcpServers,
         }),
@@ -387,6 +389,15 @@ describe("createAgentRuntime command contracts", () => {
       expect(
         runtime.threadRuntimeNeedsRefresh({
           threadId: "t-refresh",
+          instructionMode: "replace",
+          dynamicTools,
+          mcpServers,
+        }),
+      ).toBe(true);
+      expect(
+        runtime.threadRuntimeNeedsRefresh({
+          threadId: "t-refresh",
+          instructionMode: "append",
           dynamicTools: [
             ...dynamicTools,
             { name: "extra", description: "Extra.", inputSchema: {} },
@@ -397,6 +408,7 @@ describe("createAgentRuntime command contracts", () => {
       expect(
         runtime.threadRuntimeNeedsRefresh({
           threadId: "t-refresh",
+          instructionMode: "append",
           dynamicTools,
           mcpServers: [
             { ...mcpServers[0]!, headers: { "x-gateway-token": "token-2" } },

@@ -613,12 +613,15 @@ function constructionSignature(
   cwd: string,
   sessionOptions: CodexSessionOptions,
   envHash: string,
+  instructionMode: "append" | "replace",
 ): string {
   return JSON.stringify({
     cwd,
     reasoningLevel: sessionOptions.reasoningLevel ?? null,
     memoryEnabled: sessionOptions.memoryEnabled ?? null,
     providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,
+    instructionMode,
+    instructions: sessionOptions.instructions?.trim() || null,
     envHash,
   });
 }
@@ -1402,6 +1405,7 @@ async function constructThreadSession(
       args.cwd,
       decoded.sessionOptions,
       envHash,
+      args.instructionMode,
     ),
     grantedWriteRoots: decoded.additionalWorkspaceWriteRoots,
     environmentHash: envHash,
@@ -1918,6 +1922,7 @@ async function requireLiveSessionForTurn(
     Object.keys(turnEnvVars).length === 0
       ? session.environmentHash
       : environmentHash(turnEnvVars),
+    session.construction.instructionMode,
   );
   const revokesWriteRoot = (candidate: CodexBridgeSession): boolean =>
     candidate.grantedWriteRoots.some(

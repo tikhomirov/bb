@@ -2314,6 +2314,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             additionalWorkspaceWriteRoots,
             contributedEnv: resolvedContributedEnv,
             envVars: resolvedEnvironment.envVars,
+            instructions,
             options: execOpts,
           });
           if (environmentChanged) {
@@ -2939,10 +2940,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       return threadIdentityRegistry.getProviderSession(threadId) !== null;
     },
 
-    threadRuntimeNeedsRefresh({ threadId, dynamicTools, mcpServers }) {
+    threadRuntimeNeedsRefresh({
+      threadId,
+      instructionMode,
+      dynamicTools,
+      mcpServers,
+    }) {
       const current = threadRuntimeConfigs.get(threadId);
       if (current === undefined) return true;
       return (
+        current.instructionMode !== instructionMode ||
         !isDeepStrictEqual(current.dynamicTools ?? [], dynamicTools ?? []) ||
         !isDeepStrictEqual(current.mcpServers, mcpServers ?? [])
       );

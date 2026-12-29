@@ -433,6 +433,7 @@ export interface AgentRuntime {
 
   threadRuntimeNeedsRefresh(args: {
     threadId: string;
+    instructionMode: InstructionMode;
     dynamicTools?: readonly DynamicTool[];
     mcpServers?: readonly AgentRuntimeMcpServer[];
   }): boolean;

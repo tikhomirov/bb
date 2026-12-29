@@ -801,7 +801,10 @@ describe("thread command dispatch", () => {
       providerThreadId,
     });
     const dynamicTools: NonNullable<
-      Extract<HostDaemonCommand, { type: "turn.submit" }>["resumeContext"]["dynamicTools"]
+      Extract<
+        HostDaemonCommand,
+        { type: "turn.submit" }
+      >["resumeContext"]["dynamicTools"]
     > = [
       {
         name: "aks_spawn_worker",
@@ -862,6 +865,67 @@ describe("thread command dispatch", () => {
     expect(harness.runtimeState.ranTurnClientRequestId).toBe(
       nextCommand.requestId,
     );
+  });
+
+  it("does not refresh dynamic tools while an existing turn is active", async () => {
+    const harness = createHarness({
+      workspacePath: "/tmp/env-refresh-active-turn",
+    });
+    const threadId = "thread-refresh-active-turn";
+    const providerThreadId = "provider-refresh-active-turn";
+    harness.threadControls.setActiveTurn(threadId, "turn-1");
+    const dynamicTools = [
+      {
+        name: "aks_spawn_worker",
+        description: "Spawn an AKS worker",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ];
+
+    harness.runtimeState.runtimeConfigNeedsRefresh = true;
+    const result = await dispatchCommand(
+      {
+        bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+        type: "turn.submit",
+        environmentId: "env-refresh-active-turn",
+        threadId,
+        requestId: nextClientRequestId(),
+        input: [textPromptInput("continue")],
+        options: {
+          model: "gpt-5",
+          serviceTier: "default",
+          reasoningLevel: "medium",
+          providerOptions: {},
+          permissionMode: "full",
+          permissionScope: "full",
+          approvalReviewer: null,
+          permissionEscalation: null,
+        },
+        resumeContext: {
+          bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+          workspaceContext: {
+            workspacePath: "/tmp/env-refresh-active-turn",
+          },
+          projectId: "project-refresh-active-turn",
+          providerId: "fake",
+          providerThreadId,
+          providerThreadPrompted: true,
+          instructions: "Be concise.",
+          additionalWorkspaceFolders: [],
+          dynamicTools,
+          mcpServers: [],
+          contributedEnv: [],
+          injectedSkillSources: [],
+          instructionMode: "append",
+        },
+        target: { mode: "auto", expectedTurnId: "turn-1", interrupt: false },
+      },
+      harness.dispatchOptions(),
+    );
+
+    expect(result).toEqual({ trace: { spans: [] } });
+    expect(harness.runtimeState.resumeThreadCount).toBe(0);
+    expect(harness.runtimeState.steeredTurnId).toBe("turn-1");
   });
 
   it("leaves runtime-readable attachment paths unstaged", async () => {

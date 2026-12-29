@@ -84,6 +84,51 @@ it("keeps the constructed session for a turn whose options carry no envVars", as
   ).toEqual([]);
 }, 30_000);
 
+it("refreshes changed and removed instructions at turn boundaries", async () => {
+  harness.sendRequest(1, "thread/start", {
+    threadId: THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: { ...FULL_ACCESS_SESSION_OPTIONS, instructions: "first" },
+  });
+  const started = await harness.waitForResponse(1);
+  const { providerThreadId } = z
+    .object({ providerThreadId: z.string() })
+    .parse(started.result);
+
+  for (const [index, instructions] of [
+    "first",
+    "second",
+    undefined,
+    "",
+  ].entries()) {
+    const id = index + 2;
+    harness.sendRequest(id, "turn/start", {
+      threadId: THREAD_ID,
+      providerThreadId,
+      clientRequestId: `creq_instrxxxx${id}`,
+      input: [{ type: "text", text: "say hello", mentions: [] }],
+      options: {
+        ...FULL_ACCESS_SESSION_OPTIONS,
+        ...(instructions !== undefined ? { instructions } : {}),
+      },
+    });
+    expect((await harness.waitForResponse(id)).error).toBeUndefined();
+  }
+
+  const constructions = recordedRequests().filter((request) =>
+    ["thread/start", "thread/resume"].includes(request.method),
+  );
+  expect(constructions).toHaveLength(3);
+  expect(constructions[0]?.params).toMatchObject({
+    developerInstructions: "first",
+  });
+  expect(constructions[1]?.params).toMatchObject({
+    developerInstructions: "second",
+  });
+  expect(constructions[2]?.params).not.toHaveProperty("developerInstructions");
+}, 30_000);
+
 it("rebuilds the session only when a turn changes or removes an env var", async () => {
   const original = {
     CODEX_SIGNATURE_TEST_SECRET: "original",
@@ -160,9 +205,7 @@ it("rebuilds the session only when a turn changes or removes an env var", async 
           .parse(request.params).config,
     );
   expect(sessionConfigs).toHaveLength(3);
-  expect(JSON.stringify(sessionConfigs)).not.toContain(
-    "CODEX_SIGNATURE_TEST_",
-  );
+  expect(JSON.stringify(sessionConfigs)).not.toContain("CODEX_SIGNATURE_TEST_");
 }, 30_000);
 
 it("forks the session from its rollout when a writable folder is removed, and adds folders in place", async () => {
@@ -240,51 +283,60 @@ it.each([
     restoredRoots: ["/data/storage"],
     forkedRoots: [],
   },
-])("$name", async ({ restoredRoots, forkedRoots }) => {
-  writeFileSync(
-    scriptPath,
-    JSON.stringify({
-      requestLogPath,
-      resumedSandbox: { type: "workspaceWrite", writableRoots: restoredRoots },
-    }),
-  );
-  const storageOnly = {
-    ...autoAskSessionOptions,
-    providerOptions: { additionalWorkspaceWriteRoots: ["/data/storage"] },
-  };
-  harness.sendRequest(1, "thread/resume", {
-    threadId: THREAD_ID,
-    providerThreadId: "codex-persisted-thread",
-    cwd: workspaceDir,
-    instructionMode: "append",
-    options: storageOnly,
-  });
-  expect((await harness.waitForResponse(1)).error).toBeUndefined();
+])(
+  "$name",
+  async ({ restoredRoots, forkedRoots }) => {
+    writeFileSync(
+      scriptPath,
+      JSON.stringify({
+        requestLogPath,
+        resumedSandbox: {
+          type: "workspaceWrite",
+          writableRoots: restoredRoots,
+        },
+      }),
+    );
+    const storageOnly = {
+      ...autoAskSessionOptions,
+      providerOptions: { additionalWorkspaceWriteRoots: ["/data/storage"] },
+    };
+    harness.sendRequest(1, "thread/resume", {
+      threadId: THREAD_ID,
+      providerThreadId: "codex-persisted-thread",
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: storageOnly,
+    });
+    expect((await harness.waitForResponse(1)).error).toBeUndefined();
 
-  harness.sendRequest(2, "turn/start", {
-    threadId: THREAD_ID,
-    providerThreadId: "codex-persisted-thread",
-    clientRequestId: "creq_rstrdrts22",
-    input: [{ type: "text", text: "say hello", mentions: [] }],
-    options: storageOnly,
-  });
-  expect((await harness.waitForResponse(2)).error).toBeUndefined();
+    harness.sendRequest(2, "turn/start", {
+      threadId: THREAD_ID,
+      providerThreadId: "codex-persisted-thread",
+      clientRequestId: "creq_rstrdrts22",
+      input: [{ type: "text", text: "say hello", mentions: [] }],
+      options: storageOnly,
+    });
+    expect((await harness.waitForResponse(2)).error).toBeUndefined();
 
-  const forks = recordedRequests().filter(
-    (request) => request.method === "thread/fork",
-  );
-  expect(
-    forks.map(
-      (fork) =>
-        z
-          .object({
-            excludeTurns: z.literal(true),
-            config: z.record(z.string(), z.unknown()),
-          })
-          .parse(fork.params).config["sandbox_workspace_write.writable_roots"],
-    ),
-  ).toEqual(forkedRoots);
-}, 30_000);
+    const forks = recordedRequests().filter(
+      (request) => request.method === "thread/fork",
+    );
+    expect(
+      forks.map(
+        (fork) =>
+          z
+            .object({
+              excludeTurns: z.literal(true),
+              config: z.record(z.string(), z.unknown()),
+            })
+            .parse(fork.params).config[
+            "sandbox_workspace_write.writable_roots"
+          ],
+      ),
+    ).toEqual(forkedRoots);
+  },
+  30_000,
+);
 
 it("keeps an auto-reviewed session when only escalation intent changes", async () => {
   harness.sendRequest(1, "thread/start", {
