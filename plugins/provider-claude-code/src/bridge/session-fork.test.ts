@@ -104,6 +104,8 @@ console.log("caller still running with " + callerState.length + " entries");
     const { stdout } = await execFileAsync(process.execPath, [
       "--max-old-space-size=32",
       "--no-warnings",
+      "--import",
+      `data:text/javascript,${encodeURIComponent(`import { register } from ${JSON.stringify(import.meta.resolve("tsx/esm/api"))}; register();`)}`,
       callerScript,
     ]);
 
